@@ -422,7 +422,8 @@ def quarter_of(quarters, cities):
 
 def gap(cities, dwelling=HOUSES):
     """Range of the gaps between the most expensive and cheapest quarters, in points."""
-    q = quarter_by[dwelling].loc[cities]
+    # Rounded factors, as in Table 1, so readers can check the gaps against it.
+    q = quarter_by[dwelling].loc[cities].round(1)
     return span(q.max(axis=1) - q.min(axis=1), "{:.1f}")
 
 
@@ -432,10 +433,62 @@ largest_growth = join(f"{growth[c]:.1f}%" for c in largest)
 assert (peak_q == 4).all() and (cheap_q[largest] == 1).all() and (cheap_q[others] == 3).all()
 assert (spread[largest] > 2 * growth[largest]).all(), "gap no longer 'several times' growth"
 assert (spread[others] < 3 * growth[others]).all(), "three quarters' growth no longer outweighs"
-assert (spread[others] < 2.5 * growth[others]).all(), "gap above 'about two quarters' growth"
+# Other capitals: seasonal drop from Q4 to Q1, which the text says is at most about a
+# quarter's growth, and a seller's average gain from listing in Q4 instead of Q3 (seasonal
+# gap compounded with a quarter's growth; factors are relative to the same quarter's
+# seasonally adjusted price, which grows with the trend). Rounded factors, as in Table 1.
+q = by_quarter.loc[others].round(1)
+q4_to_q1 = q[4] - q[1]
+assert (q4_to_q1 < growth[others]).all(), "Q4-to-Q1 drop no longer 'less than a quarter's growth'"
+# Average price of a Q1 purchase relative to the previous Q4: seasonal drop plus a quarter's growth.
+q1_net = ((1 + q[1] / 100) / (1 + q[4] / 100) * (1 + growth[others] / 100) - 1) * 100
+assert (q1_net > -0.3).all(), "a Q1 purchase is now cheaper than Q4 somewhere: 'waiting does not pay' fails"
+q1_net_low = "about the same as" if q1_net.min() < 0.3 else f"{q1_net.min():.1f}% more than"
+seller_gain = ((1 + q[4] / 100) / (1 + q[3] / 100) * (1 + growth[others] / 100) - 1) * 100
+att = quarter_by[ATTACHED].loc[attached_cities]
+assert (att.max(axis=1) - att.min(axis=1) < spread[attached_cities]).all(), "attached gap not smaller"
+# Attached dwellings: seasonal gap against their own quarterly growth over the last ten years.
+att_growth = prices[ATTACHED].pct_change(fill_method=None).iloc[-40:].mean() * 100
+att_gap = att.round(1).max(axis=1) - att.round(1).min(axis=1)
+att_fast = [c for c in attached_cities if att_gap[c] > 2 * att_growth[c]]
+att_slow = [c for c in attached_cities if c not in att_fast]
+assert att_fast and att_slow, "attached cities no longer split into large and small gaps"
+assert (att_gap[att_slow] < 1.5 * att_growth[att_slow]).all(), "gap no longer 'about a quarter's growth'"
+
+
+def att_wait(city, start, quarters=1):
+    """Average % price change from waiting `quarters` quarters from quarter `start` (attached)."""
+    f = quarter_by[ATTACHED].loc[city].round(1) / 100
+    end = (start - 1 + quarters) % 4 + 1
+    g = att_growth[city] / 100
+    return ((1 + f[end]) / (1 + f[start]) * (1 + g) ** quarters - 1) * 100
+
+
+att_peak = {c: quarter_by[ATTACHED].loc[c].round(1).idxmax() for c in att_fast}
+att_peaks = ", ".join(f"Q{att_peak[c]} in {c}" for c in att_fast)
+# Buyer: wait one quarter past the peak. Seller: wait from the quarter before into the peak.
+att_buyer = {c: -att_wait(c, att_peak[c]) for c in att_fast}
+att_seller = {c: att_wait(c, (att_peak[c] - 2) % 4 + 1) for c in att_fast}
+assert all(v > 0 for v in [*att_buyer.values(), *att_seller.values()]), "waiting no longer pays"
+assert all(att_wait(c, q) > 0 for c in att_slow for q in range(1, 5)), "a quarter's wait now lowers prices"
+# The text names one such city and its cheapest one-quarter wait.
+assert len(att_slow) == 1, "text assumes one city where growth outweighs attached seasonality"
+(slow,) = att_slow
+_q = min(range(1, 5), key=lambda q: att_wait(slow, q))
+att_cheap_wait, att_cheap_rise = f"Q{_q} to Q{_q % 4 + 1}", att_wait(slow, _q)
+assert att_cheap_rise < 0.5, "cheapest wait no longer 'costs little'"
+# Cities without attached seasonality: a quarter's wait costs a quarter's growth.
+att_none = [c for c in CAPITALS if c not in attached_cities]
+assert (att_growth[att_none] > 0).all(), "attached prices fell on average somewhere"
 ```
 
-For established houses, seasonality is broadly consistent among all capital cities. `{python} quarter_of(peak_q, CAPITALS)` is, on average, the most expensive quarter, so it is the best time to sell and the worst time to buy. The cheapest quarter is `{python} quarter_of(cheap_q, largest)` in `{python} join(largest)` and `{python} quarter_of(cheap_q, others)` in the other capitals. In every city, the cheapest quarter comes right before or right after the most expensive one, so shifting a purchase or sale by just three months can make a difference.
+Timing definitely matters for established houses. The cheapest quarter comes right before or right after the most expensive one, so shifting a transaction a few months can make a difference. Whether it is worth doing depends on how the seasonal gap compares with typical price growth, as prices keep rising along their trend while buyers wait for a cheaper quarter. Over the last ten years, the median house price grew by `{python} span(growth, "{:.1f}%")` a quarter on average, depending on the city.
+
+In `{python} join(largest)`, the gap between `{python} quarter_of(peak_q, largest)` and `{python} quarter_of(cheap_q, largest)` is `{python} gap(largest)` percentage points, several times a quarter's growth (`{python} largest_growth`). Buyers who wait from Q4 until Q1 would, on average, pay less, and sellers who sell in Q4 rather than Q1 would get paid more.
+
+In the other capitals, however, waiting does not pay. Q1 is only `{python} span(q4_to_q1, "{:.1f}")` points cheaper than Q4 seasonally, less than a quarter's growth (`{python} span(growth[others], "{:.1f}%")`). Also, the cheapest quarter is Q3, and waiting from Q4 until the next Q3 costs buyers three quarters of growth, more than the seasonal difference of `{python} gap(others)` points. The lesson for buyers is not to delay a purchase from Q3 into Q4. Sellers, in contrast, gain the seasonal gap plus a quarter's growth if they can wait from Q3 to Q4, about `{python} span(seller_gain, "{:.1f}%")` on average.
+
+On the other hand, timing matters less for attached dwellings. Seasonality is identifiable only in `{python} join(attached_cities)`, with gaps of `{python} gap(attached_cities, ATTACHED)` points, smaller than for houses. Yet, in `{python} join(att_fast)`, that is still several times a quarter's growth (`{python} join(f'{att_growth[c]:.1f}%' for c in att_fast)`). Buyers who wait one quarter past the most expensive (`{python} att_peaks`) pay about `{python} join(f'{att_buyer[c]:.1f}%' for c in att_fast)` less on average, and sellers who wait a quarter to sell in it get about `{python} join(f'{att_seller[c]:.1f}%' for c in att_fast)` more. In `{python} join(att_slow)`, growth (`{python} join(f'{att_growth[c]:.1f}%' for c in att_slow)` a quarter) outweighs the seasonal drops, so waiting never pays buyers, though from `{python} att_cheap_wait` it costs only `{python} f'{att_cheap_rise:.1f}%'`. In the other capitals, without seasonality, prices only follow their trend. Thus, waiting a quarter costs buyers and gains sellers a typical quarter's growth.
 
 ## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix}
 
