@@ -406,9 +406,10 @@ The X-13 results confirm the main takeaways from the visual inspection above. Fo
 ```{python}
 #| label: implications
 #| echo: false
-# Average quarterly growth of the median house price over the last ten years: the trend that
-# keeps going while a buyer waits for a cheaper quarter.
-growth = prices[HOUSES].pct_change(fill_method=None).iloc[-40:].mean() * 100
+# Average quarterly growth of the median house price over the whole sample, the same period
+# the seasonal factors are estimated on: the trend that keeps going while a buyer waits for a
+# cheaper quarter.
+growth = prices[HOUSES].pct_change(fill_method=None).mean() * 100
 peak_q, cheap_q = by_quarter.idxmax(axis=1), by_quarter.idxmin(axis=1)
 # The text says the cheapest quarter is next to the most expensive one, in every city.
 assert ((peak_q - cheap_q) % 4).isin([1, 3]).all(), "cheapest quarter not next to the dearest"
@@ -447,13 +448,21 @@ q1_net_low = "about the same as" if q1_net.min() < 0.3 else f"{q1_net.min():.1f}
 seller_gain = ((1 + q[4] / 100) / (1 + q[3] / 100) * (1 + growth[others] / 100) - 1) * 100
 att = quarter_by[ATTACHED].loc[attached_cities]
 assert (att.max(axis=1) - att.min(axis=1) < spread[attached_cities]).all(), "attached gap not smaller"
-# Attached dwellings: seasonal gap against their own quarterly growth over the last ten years.
-att_growth = prices[ATTACHED].pct_change(fill_method=None).iloc[-40:].mean() * 100
+# Attached dwellings: seasonal gap against their own quarterly growth over the whole sample.
+att_growth = prices[ATTACHED].pct_change(fill_method=None).mean() * 100
 att_gap = att.round(1).max(axis=1) - att.round(1).min(axis=1)
 att_fast = [c for c in attached_cities if att_gap[c] > 2 * att_growth[c]]
 att_slow = [c for c in attached_cities if c not in att_fast]
 assert att_fast and att_slow, "attached cities no longer split into large and small gaps"
-assert (att_gap[att_slow] < 1.5 * att_growth[att_slow]).all(), "gap no longer 'about a quarter's growth'"
+# "several times" a quarter's growth, or "about twice" when the gap is under three times it.
+_ratio = (att_gap[att_fast] / att_growth[att_fast]).min()
+att_times = "several times" if _ratio >= 3 else "about twice"
+# "0.4% and 0.5%", or "0.9% in both" when the cities' growth rounds the same.
+_fast_growth = [f"{att_growth[c]:.1f}%" for c in att_fast]
+att_fast_growth = (
+    f"{_fast_growth[0]} in {'both' if len(att_fast) == 2 else 'all'}"
+    if len(set(_fast_growth)) == 1 else join(_fast_growth)
+)
 
 
 def att_wait(city, start, quarters=1):
@@ -469,49 +478,67 @@ att_peaks = ", ".join(f"Q{att_peak[c]} in {c}" for c in att_fast)
 # Buyer: wait one quarter past the peak. Seller: wait from the quarter before into the peak.
 att_buyer = {c: -att_wait(c, att_peak[c]) for c in att_fast}
 att_seller = {c: att_wait(c, (att_peak[c] - 2) % 4 + 1) for c in att_fast}
+att_seller_waits = ", ".join(f"Q{(att_peak[c] - 2) % 4 + 1} to Q{att_peak[c]} in {c}" for c in att_fast)
 assert all(v > 0 for v in [*att_buyer.values(), *att_seller.values()]), "waiting no longer pays"
-assert all(att_wait(c, q) > 0 for c in att_slow for q in range(1, 5)), "a quarter's wait now lowers prices"
-# The text names one such city and its cheapest one-quarter wait.
-assert len(att_slow) == 1, "text assumes one city where growth outweighs attached seasonality"
+# The text names one such city and its best one-quarter wait for a buyer.
+assert len(att_slow) == 1, "text assumes one city where growth offsets attached seasonality"
 (slow,) = att_slow
 _q = min(range(1, 5), key=lambda q: att_wait(slow, q))
 att_cheap_wait, att_cheap_rise = f"Q{_q} to Q{_q % 4 + 1}", att_wait(slow, _q)
-assert att_cheap_rise < 0.5, "cheapest wait no longer 'costs little'"
+# Within 0.3% either way counts as "about the same" (rounding noise in the factors).
+assert -1 < att_cheap_rise < 0.5, "best wait no longer 'pays little' or 'costs little'"
+# The best wait spans the largest one-quarter seasonal drop (growth is the same every
+# quarter); rounded factors, as in Table 1.
+_f = quarter_by[ATTACHED].loc[slow].round(1)
+att_slow_drop = _f[_q] - _f[_q % 4 + 1]
+assert att_slow_drop > 0, "no seasonal drop from one quarter to the next"
+_slow_growth = f"the {att_growth[slow]:.1f}% of quarterly growth"
+_drop = f"{att_slow_drop:.1f}-point seasonal drop from {att_cheap_wait}"
+if att_cheap_rise <= -0.3:
+    att_slow_text = (
+        f"{_slow_growth} offsets most of the {_drop}, so buyers benefit very little from waiting"
+    )
+elif att_cheap_rise < 0.3:
+    att_slow_text = (
+        f"{_slow_growth} cancels out the {_drop}, the largest, so waiting a quarter never "
+        "pays buyers"
+    )
+else:
+    att_slow_text = (
+        f"{_slow_growth} outweighs even the {_drop}, the largest, so waiting a quarter never "
+        "pays buyers"
+    )
 # Cities without attached seasonality: a quarter's wait costs a quarter's growth.
 att_none = [c for c in CAPITALS if c not in attached_cities]
 assert (att_growth[att_none] > 0).all(), "attached prices fell on average somewhere"
 ```
 
-Timing definitely matters for established houses. The cheapest quarter comes right before or right after the most expensive one, so shifting a transaction a few months can make a difference. Whether it is worth doing depends on how the seasonal gap compares with typical price growth, as prices keep rising along their trend while buyers wait for a cheaper quarter. Over the last ten years, the median house price grew by `{python} span(growth, "{:.1f}%")` a quarter on average, depending on the city.
+Timing matters for established houses. The cheapest quarter comes right before or right after the most expensive one, so shifting a transaction a few months can make a difference. Whether it is worth doing depends on how the seasonal gap compares with typical price growth, since prices keep rising along their trend while buyers wait for a cheaper quarter. In `{python} join(largest)`, the gap between `{python} quarter_of(peak_q, largest)` and `{python} quarter_of(cheap_q, largest)` is `{python} gap(largest)` percentage points, several times a quarter's growth over the same period (`{python} largest_growth`). Buyers who wait from Q4 until Q1 would, on average, pay less, and sellers who sell in Q4 rather than Q1 would get paid more.
 
-In `{python} join(largest)`, the gap between `{python} quarter_of(peak_q, largest)` and `{python} quarter_of(cheap_q, largest)` is `{python} gap(largest)` percentage points, several times a quarter's growth (`{python} largest_growth`). Buyers who wait from Q4 until Q1 would, on average, pay less, and sellers who sell in Q4 rather than Q1 would get paid more.
+In the other capitals, however, buyers do not benefit from waiting, since Q1 is only `{python} span(q4_to_q1, "{:.1f}")` points cheaper than Q4 seasonally, less than a quarter's growth (`{python} span(growth[others], "{:.1f}%")`). Moreover, in cities other than `{python} join(largest)`, the cheapest quarter is Q3, so waiting from Q4 until the next Q3 there costs buyers three quarters of growth, again more than the seasonal difference of `{python} gap(others)` points. Buyers should instead put more effort into not delaying a purchase from Q3 into Q4. Sellers, on the other hand, should wait from Q3 to Q4 to take advantage of both the seasonal gap and the typical quarter's growth, about `{python} span(seller_gain, "{:.1f}%")` on average.
 
-In the other capitals, however, waiting does not pay. Q1 is only `{python} span(q4_to_q1, "{:.1f}")` points cheaper than Q4 seasonally, less than a quarter's growth (`{python} span(growth[others], "{:.1f}%")`). Also, the cheapest quarter is Q3, and waiting from Q4 until the next Q3 costs buyers three quarters of growth, more than the seasonal difference of `{python} gap(others)` points. The lesson for buyers is not to delay a purchase from Q3 into Q4. Sellers, in contrast, gain the seasonal gap plus a quarter's growth if they can wait from Q3 to Q4, about `{python} span(seller_gain, "{:.1f}%")` on average.
-
-On the other hand, timing matters less for attached dwellings. Seasonality is identifiable only in `{python} join(attached_cities)`, with gaps of `{python} gap(attached_cities, ATTACHED)` points, smaller than for houses. Yet, in `{python} join(att_fast)`, that is still several times a quarter's growth (`{python} join(f'{att_growth[c]:.1f}%' for c in att_fast)`). Buyers who wait one quarter past the most expensive (`{python} att_peaks`) pay about `{python} join(f'{att_buyer[c]:.1f}%' for c in att_fast)` less on average, and sellers who wait a quarter to sell in it get about `{python} join(f'{att_seller[c]:.1f}%' for c in att_fast)` more. In `{python} join(att_slow)`, growth (`{python} join(f'{att_growth[c]:.1f}%' for c in att_slow)` a quarter) outweighs the seasonal drops, so waiting never pays buyers, though from `{python} att_cheap_wait` it costs only `{python} f'{att_cheap_rise:.1f}%'`. In the other capitals, without seasonality, prices only follow their trend. Thus, waiting a quarter costs buyers and gains sellers a typical quarter's growth.
+Timing matters less for attached dwellings. Seasonality is identifiable only in `{python} join(attached_cities)`, with gaps of `{python} gap(attached_cities, ATTACHED)` points between the most expensive and cheapest quarters, smaller than for houses. In `{python} join(att_fast)`, buyers do benefit from waiting one quarter from the most expensive quarter (`{python} att_peaks`), paying about `{python} join(f'{att_buyer[c]:.1f}%' for c in att_fast)` less on average. Sellers, in turn, get about `{python} join(f'{att_seller[c]:.1f}%' for c in att_fast)` more from waiting a quarter to sell in the most expensive one (`{python} att_seller_waits`). In `{python} slow`, `{python} att_slow_text`. In the other capitals, without seasonality, prices only follow their trend. Thus, waiting a quarter costs buyers and gains sellers a typical quarter's growth.
 
 ## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix}
 
-This appendix explains the @x13manual's X-13ARIMA-SEATS procedure to estimate the seasonal factors of the log of each city's quarterly median price, for established houses and attached dwellings separately.
+This appendix explains the @x13manual's X-13ARIMA-SEATS procedure to estimate the seasonal factors of the log of median price.
 
 ### Specification
 
-The log price, $y_t$, is modeled with regARIMA, which has two layers. The first layer captures one-off events, and the second models the rest of the series:
+The log price, $y_t$, is modeled through regARIMA with two layers. The first captures one-off events and the second models the rest of the series:
 
 $$
 y_t = \underbrace{\sum_k \beta_k x_{k,t}}_{\text{one-off events}} + \underbrace{z_t}_{\text{everything else}}.
 $$
 
-**The first layer** aims to capture outliers, such as a sudden spike or a permanent jump. Each regressor $x_{k,t}$ marks when outlier $k$ happens, and its coefficient $\beta_k$ measures how big the outlier is. X-13 looks for two types of outlier, each starting at some quarter $t_0$:
+**The first layer** aims to capture outliers like a spike or a permanent jump. Each regressor $x_{k,t}$ marks when outlier $k$ happens, and its coefficient $\beta_k$ measures how big the outlier is. X-13 looks for two types of outliers:
 
 | Outlier | Shape | Regressor |
 |:--|:--|:--|
 | Additive outlier (AO) | A one-quarter spike | $x_t = 1$ if $t = t_0$, otherwise $0$ |
 | Level shift (LS) | A permanent step | $x_t = -1$ if $t < t_0$, otherwise $0$ |
 
-For a level shift, $\beta_k$ is the size of the step: the log price is lower by $\beta_k$ in every quarter before $t_0$.
-
-**The second layer**, $z_t$ is the log price after removing the outliers, assumed to follow a seasonal ARIMA model. Written with the backshift operator $B$: $Bz_t = z_{t-1}$, and so $B^4 z_t = z_{t-4}$, the seasonal ARIMA model for $z_t$ is:
+**The second layer**, $z_t$ is the log price after removing the outliers, assumed to follow a seasonal ARIMA $(p\ d\ q)(P\ D\ Q)$ model. Written with the backshift operator $B$: $Bz_t = z_{t-1}$, and so $B^4 z_t = z_{t-4}$, the seasonal ARIMA model for $z_t$ is:
 
 $$
 \phi(B)\,\Phi(B^4)\,(1-B)^d\,(1-B^4)^D\, z_t = \theta(B)\,\Theta(B^4)\,\varepsilon_t.
@@ -528,13 +555,11 @@ $$
 \end{aligned}
 $$
 
-The orders $p$, $q$, $P$ and $Q$ set how far back the model looks. Autoregressive (AR) terms link this quarter's value of the differenced series to its own past values. Moving-average (MA) terms link it to past surprises. Each kind comes in a quarterly and a yearly version. Each term has one coefficient, which measures how strong that link is: $\phi_1, \dots, \phi_p$ for the quarterly AR terms, $\Phi_1, \dots, \Phi_P$ for the yearly AR terms, and likewise $\theta$ and $\Theta$ for the MA terms.
+The orders $p$, $q$, $P$ and $Q$ set how far back the model looks. Autoregressive (AR) terms link this quarter's value of the differenced series to its own past values. Moving-average (MA) terms link it to past surprises. Each term has one coefficient, which measures how strong that link is: $\phi_1, \dots, \phi_p$ for the quarterly AR terms, $\Phi_1, \dots, \Phi_P$ for the yearly AR terms, and likewise $\theta$ and $\Theta$ for the MA terms.
 
 The powers $d$ and $D$ count how many times the model takes the quarterly difference $(1-B)$ and the yearly difference $(1-B^4)$ until the resulting series is stationary, i.e., a series with the same average, variance and correlation between quarters over time. Stationarity is needed because the model's parameters are constant, so it can only describe a series whose properties are also constant. The quarterly difference turns the trend into quarterly growth, and the yearly difference turns a drifting seasonal pattern into small year-to-year changes.
 
 $\varepsilon_t$ is the genuine surprise in each quarter, the part nothing in the past could predict.
-
- A seasonal ARIMA model is labelled by its six orders, $(p\ d\ q)(P\ D\ Q)$.
 
 So, X-13 has four things to find: the outliers and their sizes $\beta_k$, the differencing orders $d$ and $D$, the numbers of AR and MA terms $p$, $q$, $P$ and $Q$, and the coefficients themselves ($\phi_1$, $\Theta_1$ and so on). Steps 1 to 4 below describe how X-13 finds them, in the sequence it follows.
 
@@ -542,7 +567,7 @@ So, X-13 has four things to find: the outliers and their sizes $\beta_k$, the di
 
 #### Step 1: Search for outliers
 
-X-13 starts by fitting a simple default model to the log price $y_t$, with no outliers yet. The default model is $(0\ 1\ 1)(0\ 1\ 1)$, known as the *airline model*:
+X-13 starts by fitting a simple default seasonal ARIMA $(0\ 1\ 1)(0\ 1\ 1)$ model to the log price $y_t$, with no outliers:
 
 $$
 (1-B)(1-B^4)\,y_t = (1-\theta_1 B)(1-\Theta_1 B^4)\,\varepsilon_t.
@@ -550,7 +575,7 @@ $$
 
 The two coefficients, $\theta_1$ and $\Theta_1$, are estimated by maximum likelihood. X-13 then searches for outliers using this default model:
 
-1. **List the candidates.** A candidate is one outlier type (AO or LS) starting at one particular quarter. A series of $N$ quarters has close to $2N$ candidates. Here, `{python} series_length`, so there are about `{python} n_candidates` candidates.
+1. **List the candidates.** A candidate is one outlier type (AO or LS) starting at one particular quarter.
 2. **Score each candidate.** Compute each candidate's $\beta_k$ as the value that its regressor would get if it were added to the default model, holding $\theta_1$ and $\Theta_1$ fixed, and record its $t$-statistic.
 3. **Add the strongest candidate.** If the largest absolute $t$-statistic exceeds a critical value, add that candidate's regressor to the default model and re-estimate the model to update $\theta_1$, $\Theta_1$ and $\beta_k$.
 4. **Repeat.** Repeat points 1 to 3 until no remaining candidate has a $t$-statistic above the critical value.
@@ -571,14 +596,14 @@ Then, the X-13 program tests whether the outlier-free log price from Step 1 need
 
 #### Step 3: The numbers of AR and MA terms $p$, $q$, $P$ and $Q$
 
-With $d$ and $D$ fixed, X-13 chooses how far back the model looks: the number of quarterly and yearly AR terms ($p$ and $P$) and of quarterly and yearly MA terms ($q$ and $Q$). It compares candidate seasonal ARIMA models fitted to the outlier-free log price, with up to two quarterly AR terms and two quarterly MA terms ($p \le 2$, $q \le 2$), and up to one yearly AR term and one yearly MA term ($P \le 1$, $Q \le 1$). Each candidate model gets a BIC (Bayesian Information Criterion), the one with the lowest BIC is chosen.
+With $d$ and $D$ fixed, X-13 chooses the number of quarterly and yearly AR terms ($p$ and $P$) and of quarterly and yearly MA terms ($q$ and $Q$). It compares candidate seasonal ARIMA models fitted to the outlier-free log price, with up to two quarterly AR terms and two quarterly MA terms ($p \le 2$, $q \le 2$), and up to one yearly AR term and one yearly MA term ($P \le 1$, $Q \le 1$). Each candidate model gets a BIC (Bayesian Information Criterion), the one with the lowest BIC is chosen.
 
 #### Step 4: Search for outliers again and settle the model
 
-With the numbers of AR and MA terms chosen, X-13 settles the model:
+Once numbers of AR and MA terms are chosen:
 
 1. **Search for outliers again.** If the model chosen in Step 3 differs from the default model, discard the outliers found in Step 1 and repeat the outlier search of Step 1 on the log price $y_t$, using the chosen model in place of the default model.
-2. **Compare with the default model.** Keep the default model unless the chosen model's residuals, the estimated surprises $\varepsilon_t$, are clearly smaller or less correlated over time.
+2. **Compare with the default model.** Keep the default model unless the chosen model's residuals are smaller or less correlated over time.
 3. **Check the model kept.** Test it once more for unit roots and drop any term whose coefficient is too small or insignificant.
 4. **Estimate the final model.** Estimate all the coefficients and the $\beta_k$ together by maximum likelihood. The result is the final regARIMA model.
 
@@ -586,9 +611,7 @@ The final regARIMA model does two jobs for Step 5. First, it removes the outlier
 
 #### Step 5: Separate the seasonal factors with the X-11 filter {#x13-step5}
 
-Within the X-13 procedure, X-11, a seasonal adjustment method developed by the US Census Bureau in the 1960s [@shiskin1967], is applied to separate the seasonal pattern from the trend and the noise.
-
-X-11 splits the outlier-adjusted price, $P_t = e^{z_t}$, into trend $T_t$, seasonal $S_t$ and an irregular $I_t$ (noise) parts:
+We apply the X-11 seasonal adjustment method developed by the US Census Bureau in the 1960s [@shiskin1967] to separate the seasonal pattern from the trend and the noise. X-11 splits the outlier-adjusted price, $P_t = e^{z_t}$, into trend $T_t$, seasonal $S_t$ and an irregular $I_t$ (noise) parts:
 
 1. **First trend.** Estimate the trend with a centred 4-quarter (2×4) moving average: $T_t = \tfrac{1}{8}P_{t-2} + \tfrac{1}{4}(P_{t-1} + P_t + P_{t+1}) + \tfrac{1}{8}P_{t+2}$.
 2. **Seasonal-irregular ratios.** Divide the series by that trend: $SI_t = P_t / T_t$.
@@ -598,7 +621,7 @@ X-11 splits the outlier-adjusted price, $P_t = e^{z_t}$, into trend $T_t$, seaso
    \hat{S}_t = \tfrac{1}{9}SI_{t-8} + \tfrac{2}{9}SI_{t-4} + \tfrac{3}{9}SI_t + \tfrac{2}{9}SI_{t+4} + \tfrac{1}{9}SI_{t+8}.
    $$
 
-   The four factors of a year should average 1, otherwise seasonal adjustment would shift the level of prices. So X-11 divides each smoothed factor by the centred 4-quarter (2×4) average of the smoothed factors around it, which gives the seasonal factor $S_t$:
+   The four factors of a year should average 1, otherwise seasonal adjustment would shift the level of prices. So each smoothed factor is divided by the centred 4-quarter (2×4) average of the smoothed factors around it, which gives the seasonal factor $S_t$:
 
    $$
    S_t = \frac{\hat{S}_t}{\tfrac{1}{8}\hat{S}_{t-2} + \tfrac{1}{4}(\hat{S}_{t-1} + \hat{S}_t + \hat{S}_{t+1}) + \tfrac{1}{8}\hat{S}_{t+2}}.

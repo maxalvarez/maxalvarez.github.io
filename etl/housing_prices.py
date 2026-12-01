@@ -17,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 # Reference quarter of the ABS release: end month (3, 6, 9 or 12) and year.
-QUARTER_MONTH = 6
+QUARTER_MONTH = 9
 YEAR = 2026
 
 _MONTH = calendar.month_name[QUARTER_MONTH]
