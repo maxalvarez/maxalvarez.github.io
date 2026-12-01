@@ -342,15 +342,6 @@ dearest_text = (
     if dearest.nunique() == 1
     else "The most expensive quarter varies by city."
 )
-
-# Quarters each X-13 run covered (one per city and dwelling type), quoted in the appendix, Step 1.
-lengths = all_factors.groupby(level="dwelling").count().stack()
-n_quarters = span(lengths, "{:.0f}")
-series_length = (
-    f"each series has {n_quarters} quarters" if lengths.nunique() == 1
-    else f"the series have {n_quarters} quarters"
-)
-n_candidates = span(2 * lengths, "{:.0f}")
 ```
 
 To test whether seasonality is statistically significant and measure its size, I use X-13ARIMA-SEATS [@x13manual], the US Census Bureau's seasonal adjustment program. It is built on the X-11 method [@shiskin1967], which also underpins the ABS's own seasonal adjustment. X-13 is used in several recent studies on housing price seasonality. For example, @doerner2022, from the US Federal Housing Finance Agency, used it to seasonally adjust the agency's house price indexes for more than 400 metropolitan areas, finding that seasonality differs between areas. @hu2025 also used X-13 and found that (i) prices and sales in the US rise in spring and summer and fall in winter; (ii) seasonality is more pronounced in colder regions; and (iii) since COVID, the seasonal peak has moved earlier in the year. The [appendix](#x13-appendix) provides a step-by-step explanation of the X-13 procedure.
@@ -611,7 +602,7 @@ The final regARIMA model does two jobs for Step 5. First, it removes the outlier
 
 #### Step 5: Separate the seasonal factors with the X-11 filter {#x13-step5}
 
-We apply the X-11 seasonal adjustment method developed by the US Census Bureau in the 1960s [@shiskin1967] to separate the seasonal pattern from the trend and the noise. X-11 splits the outlier-adjusted price, $P_t = e^{z_t}$, into trend $T_t$, seasonal $S_t$ and an irregular $I_t$ (noise) parts:
+I apply the X-11 seasonal adjustment method developed by the US Census Bureau in the 1960s [@shiskin1967] to separate the seasonal pattern from the trend and the noise. X-11 splits the outlier-adjusted price, $P_t = e^{z_t}$, into trend $T_t$, seasonal $S_t$ and an irregular $I_t$ (noise) parts:
 
 1. **First trend.** Estimate the trend with a centred 4-quarter (2×4) moving average: $T_t = \tfrac{1}{8}P_{t-2} + \tfrac{1}{4}(P_{t-1} + P_t + P_{t+1}) + \tfrac{1}{8}P_{t+2}$.
 2. **Seasonal-irregular ratios.** Divide the series by that trend: $SI_t = P_t / T_t$.
