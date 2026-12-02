@@ -28,6 +28,7 @@ This post presents the study, which I have organised as follows. I start by illu
 ```{python}
 #| label: setup
 #| echo: false
+import json
 import sys
 
 import pandas as pd
@@ -201,14 +202,53 @@ fig.update_layout(
     font_color=TEXT,
     legend={
         "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1, "yanchor": "top",
-        "yref": "container", "itemclick": False, "itemdoubleclick": False,
+        "yref": "container", "itemdoubleclick": False,
     },
     # About 28 pixels below the top of the figure, so it sits under the first legend.
     legend2={
         "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1 - 28 / FIG_HEIGHT,
-        "yanchor": "top", "yref": "container", "itemclick": False, "itemdoubleclick": False,
+        "yanchor": "top", "yref": "container", "itemdoubleclick": False,
     },
 )
+# Clicking a legend entry highlights it instead of hiding it: a line entry fades the other
+# line, and a quarter entry shades only that quarter's band. Clicking it again resets.
+# Plotly fills in {plot_id}; returning false stops Plotly's default show/hide toggle.
+HIGHLIGHT_JS = """
+var gd = document.getElementById('{plot_id}');
+var bandShades = %s;
+var FOCUS_SHADE = 'rgba(255,255,255,0.22)', CLEAR = 'rgba(255,255,255,0)', FADED = 0.3;
+var lines = [], bands = [], quarters = [];
+gd.data.forEach(function (t, i) {
+  if (t.type === 'heatmap') bands.push(i);
+  else if (t.legend === 'legend2') quarters.push(i);
+  else lines.push(i);
+});
+var lineFocus = null, quarterFocus = null;
+function colourscale(shades) {
+  var scale = [];
+  shades.forEach(function (shade, i) { scale.push([i / 4, shade], [(i + 1) / 4, shade]); });
+  return scale;
+}
+gd.on('plotly_legendclick', function (event) {
+  var i = event.curveNumber, trace = gd.data[i];
+  if (quarters.indexOf(i) >= 0) {
+    var q = quarters.indexOf(i);
+    quarterFocus = quarterFocus === q ? null : q;
+    var shades = quarterFocus === null ? bandShades
+      : bandShades.map(function (_, k) { return k === quarterFocus ? FOCUS_SHADE : CLEAR; });
+    Plotly.restyle(gd, {colorscale: [colourscale(shades)]}, bands);
+    Plotly.restyle(gd, {'marker.opacity': quarters.map(function (_, k) {
+      return quarterFocus === null || k === quarterFocus ? 1 : 0.3;
+    })}, quarters);
+  } else {
+    lineFocus = lineFocus === trace.name ? null : trace.name;
+    Plotly.restyle(gd, {opacity: lines.map(function (k) {
+      return lineFocus === null || gd.data[k].name === lineFocus ? 1 : FADED;
+    })}, lines);
+  }
+  return false;
+});
+""" % json.dumps(list(QUARTER_BANDS.values()))
 # Written out as raw HTML rather than with fig.show() or display(): Plotly's notebook renderer
 # loads its own copy of MathJax, which clashes with Quarto's and leaves the appendix equations
 # unrendered, and notebook HTML output makes Quarto add require.js and jQuery, which nothing uses.
@@ -219,7 +259,7 @@ PLOTLY_JS = (
     f"{get_plotlyjs_version()}/plotly-cartesian.min.js"
 )
 figure_html = fig.to_html(
-    full_html=False, include_plotlyjs=False, include_mathjax=False,
+    full_html=False, include_plotlyjs=False, include_mathjax=False, post_script=HIGHLIGHT_JS,
     config={
         "displayModeBar": True,
         "displaylogo": False,
@@ -231,7 +271,7 @@ print_float(
     f'<script src="{PLOTLY_JS}" charset="utf-8"></script>{figure_html}',
     "Median price of established houses (left) and attached dwellings (right), sold in each "
     "capital city, as a percentage from its trend (blue), and as a percentage change from the "
-    "previous quarter (orange).",
+    "previous quarter (orange). Click a legend entry to highlight it.",
 )
 ```
 
@@ -435,7 +475,6 @@ assert (q4_to_q1 < growth[others]).all(), "Q4-to-Q1 drop no longer 'less than a 
 # Average price of a Q1 purchase relative to the previous Q4: seasonal drop plus a quarter's growth.
 q1_net = ((1 + q[1] / 100) / (1 + q[4] / 100) * (1 + growth[others] / 100) - 1) * 100
 assert (q1_net > -0.3).all(), "a Q1 purchase is now cheaper than Q4 somewhere: 'waiting does not pay' fails"
-q1_net_low = "about the same as" if q1_net.min() < 0.3 else f"{q1_net.min():.1f}% more than"
 seller_gain = ((1 + q[4] / 100) / (1 + q[3] / 100) * (1 + growth[others] / 100) - 1) * 100
 att = quarter_by[ATTACHED].loc[attached_cities]
 assert (att.max(axis=1) - att.min(axis=1) < spread[attached_cities]).all(), "attached gap not smaller"
@@ -445,15 +484,6 @@ att_gap = att.round(1).max(axis=1) - att.round(1).min(axis=1)
 att_fast = [c for c in attached_cities if att_gap[c] > 2 * att_growth[c]]
 att_slow = [c for c in attached_cities if c not in att_fast]
 assert att_fast and att_slow, "attached cities no longer split into large and small gaps"
-# "several times" a quarter's growth, or "about twice" when the gap is under three times it.
-_ratio = (att_gap[att_fast] / att_growth[att_fast]).min()
-att_times = "several times" if _ratio >= 3 else "about twice"
-# "0.4% and 0.5%", or "0.9% in both" when the cities' growth rounds the same.
-_fast_growth = [f"{att_growth[c]:.1f}%" for c in att_fast]
-att_fast_growth = (
-    f"{_fast_growth[0]} in {'both' if len(att_fast) == 2 else 'all'}"
-    if len(set(_fast_growth)) == 1 else join(_fast_growth)
-)
 
 
 def att_wait(city, start, quarters=1):
@@ -502,6 +532,34 @@ else:
 # Cities without attached seasonality: a quarter's wait costs a quarter's growth.
 att_none = [c for c in CAPITALS if c not in attached_cities]
 assert (att_growth[att_none] > 0).all(), "attached prices fell on average somewhere"
+
+
+def which_capitals(cities):
+    """ "every capital", "every capital except Darwin", or the cities' names (in CAPITALS order)."""
+    cities = [c for c in CAPITALS if c in set(cities)]
+    rest = [c for c in CAPITALS if c not in cities]
+    assert cities, "no city left to name: reword the sentence"
+    if not rest:
+        return "every capital"
+    return f"every capital except {join(rest)}" if len(rest) <= 3 else join(cities)
+
+
+# Recent price changes (the caution paragraph): quarter-on-quarter growth over the last three
+# quarters, the orange lines in the figure. Rounded to 0.1% as printed, so "0.0" is not a fall.
+RECENT = 3
+recent = {d: (p.pct_change(fill_method=None) * 100).iloc[-RECENT:].round(1) for d, p in prices.items()}
+_last = recent[HOUSES].index[-1]
+latest_q = f"Q{_last.quarter}"
+falls = {d: (r < 0).sum() for d, r in recent.items()}  # quarters with a fall, per city
+house_all_fell = falls[HOUSES][falls[HOUSES] == RECENT].index
+_latest = recent[HOUSES].iloc[-1]
+house_latest_fell = _latest[_latest < 0].index
+att_most_fell = falls[ATTACHED][falls[ATTACHED] >= RECENT - 1].index
+# The RBA, "this year" (the last three quarters are Q1 to Q3) and outlook sentences of that
+# paragraph are written for this release.
+assert (_last.year, _last.quarter) == (2026, 3), (
+    "new release: reword the caution paragraph's RBA, 'this year' and Q4 outlook sentences"
+)
 ```
 
 Timing matters for established houses. The cheapest quarter comes right before or right after the most expensive one, so shifting a transaction a few months can make a difference. Whether it is worth doing depends on how the seasonal gap compares with typical price growth, since prices keep rising along their trend while buyers wait for a cheaper quarter. In `{python} join(largest)`, the gap between `{python} quarter_of(peak_q, largest)` and `{python} quarter_of(cheap_q, largest)` is `{python} gap(largest)` percentage points, several times a quarter's growth over the same period (`{python} largest_growth`). Buyers who wait from Q4 until Q1 would, on average, pay less, and sellers who sell in Q4 rather than Q1 would get paid more.
@@ -510,9 +568,11 @@ In the other capitals, however, buyers do not benefit from waiting, since Q1 is 
 
 Timing matters less for attached dwellings. Seasonality is identifiable only in `{python} join(attached_cities)`, with gaps of `{python} gap(attached_cities, ATTACHED)` points between the most expensive and cheapest quarters, smaller than for houses. In `{python} join(att_fast)`, buyers do benefit from waiting one quarter from the most expensive quarter (`{python} att_peaks`), paying about `{python} join(f'{att_buyer[c]:.1f}%' for c in att_fast)` less on average. Sellers, in turn, get about `{python} join(f'{att_seller[c]:.1f}%' for c in att_fast)` more from waiting a quarter to sell in the most expensive one (`{python} att_seller_waits`). In `{python} slow`, `{python} att_slow_text`. In the other capitals, without seasonality, prices only follow their trend. Thus, waiting a quarter costs buyers and gains sellers a typical quarter's growth.
 
+These implications, however, should be taken with caution. The patterns they are based on correspond to averages over the observed period. They can be indicative, but should not be thought of as regularities that hold every year or will continue to. Moreover, seasonality plays a small role in determining housing prices next to, for example, interest rates. This is particularly true this year, as the RBA cash rate reached its highest level since late 2008 (GFC). As illustrated by the orange lines in @fig-capital-prices, established houses' prices have fallen in each of the three quarters of this year in `{python} which_capitals(house_all_fell)`, and in `{python} latest_q` they fell in `{python} which_capitals(house_latest_fell)`. Attached dwelling prices have fallen in at least two of these three quarters in `{python} which_capitals(att_most_fell)`. Prices are expected to continue to decline in Q4. The only thing I can suggest from the found seasonality, if historical seasonality shows up in Q4 under the theoretical but unlikely-in-practice (but still loved by most economists) *ceteris paribus* (all else equal), is that prices should drop less than in Q3.
+
 ## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix}
 
-This appendix explains the @x13manual's X-13ARIMA-SEATS procedure to estimate the seasonal factors of the log of median price.
+This appendix explains the @x13manual's X-13ARIMA-SEATS procedure used to estimate the seasonal factors of the log of median price.
 
 ### Specification
 
@@ -634,11 +694,11 @@ $$
 s_t = \left(\frac{P_t}{A_t} - 1\right) \times 100 = (S_t - 1) \times 100,
 $$
 
-and I report the average of $s_t$ over every year of the sample, for each quarter of the year. @hu2026 use a similar approach for US house prices: they express the seasonal component in per cent and average it for each month of the year.
+and, as in @hu2026, I report each quarter's average of $s_t$ over every year of the sample. These averages are the values in columns Q1 to Q4 of @tbl-x13-results.
 
 #### Step 7: Test for statistically significant and stable seasonality
 
-X-13 tests the seasonal-irregular ratios $SI_t$ from the final round of X-11:
+To check whether prices follow a seasonal pattern that is statistically significant and stable over time, X-13 runs the following tests on the final seasonal-irregular ratios $SI_t$ from point 6 of Step 5:
 
 **Stable F** groups the $SI_t$ ratios by quarter of the year and tests whether the differences between the group means are statistically significant.
 
@@ -654,6 +714,8 @@ X-13 tests the seasonal-irregular ratios $SI_t$ from the final round of X-11:
 2. If the moving F test is significant at the 5% level and $M7 \ge 1$, the pattern moves too much to identify, so seasonality is **not present**.
 3. If the stable F is 7 or less, or the moving F is at least a third of the stable F, or the Kruskal–Wallis test is not significant at the 0.1% level, seasonality is **probably not present**.
 4. Otherwise, seasonality is **present**.
+
+This verdict is the Seasonality column of @tbl-x13-results.
 
 ## References
 
