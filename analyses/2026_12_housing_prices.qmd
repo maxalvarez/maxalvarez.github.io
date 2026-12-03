@@ -3,7 +3,6 @@ title: "Is there a best time of year to buy or sell a home in Australia?"
 date: 2026-12-01
 date-format: "MMMM YYYY"
 categories: [Housing Economics]
-description: "Understanding residential property price seasonality helps buyers plan their offers and sellers strategise when to list, or whether to accept or decline offers, so they can buy cheaper and sell for more."
 image: images/melbourne_auction_2026.jpeg
 image-alt: "Two real estate agent boards outside neighbouring townhouses in Rosanna, Melbourne."
 bibliography: references.bib
