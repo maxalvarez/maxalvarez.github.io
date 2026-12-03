@@ -394,6 +394,9 @@ band_colours = [
 ]
 
 FIG_HEIGHT = 1180  # pixels
+TOP_MARGIN = 120  # pixels above the first row: two legends and the column headings
+LEGEND_ROW = 28  # pixels: the height of a legend that fits on one line
+HEADING_FONT = 15
 
 # Houses on the left, attached dwellings on the right. Each city's row shares one vertical
 # scale, so the two dwelling types' swings can be compared directly.
@@ -409,7 +412,7 @@ fig.for_each_annotation(lambda a: a.update(x=a.x - half_width, xanchor="left", f
 for col, dwelling in enumerate(DWELLINGS, start=1):
     domain = fig.layout[f"xaxis{'' if col == 1 else col}"].domain
     fig.add_annotation(
-        text=f"<b>{dwelling}</b>", showarrow=False, font_size=15,
+        text=f"<b>{dwelling}</b>", showarrow=False, font_size=HEADING_FONT,
         xref="paper", yref="paper", x=sum(domain) / 2, y=1,
         xanchor="center", yanchor="bottom", yshift=24,
     )
@@ -472,7 +475,7 @@ fig.add_annotation(
     xref="paper", yref="paper", x=0, y=0.5, xshift=-45, font_size=14,
 )
 fig.update_layout(
-    height=FIG_HEIGHT, margin={"l": 60, "r": 10, "t": 120, "b": 50},
+    height=FIG_HEIGHT, margin={"l": 60, "r": 10, "t": TOP_MARGIN, "b": 50},
     # The dark template only still matters for details set nowhere else, such as hover labels.
     template="plotly_dark",
     # Transparent, so the page's own background shows through.
@@ -484,7 +487,7 @@ fig.update_layout(
     },
     # About 28 pixels below the top of the figure, so it sits under the first legend.
     legend2={
-        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1 - 28 / FIG_HEIGHT,
+        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1 - LEGEND_ROW / FIG_HEIGHT,
         "yanchor": "top", "yref": "container", "itemdoubleclick": False,
     },
 )
@@ -552,6 +555,36 @@ function fitTicks() {
 fitTicks();
 gd.on('plotly_relayout', fitTicks);
 """ % (TICK_FONT + 4, TICK_MONTHS)
+# On narrow screens the legends wrap onto two lines and the column headings run into each
+# other. This moves the quarter legend under the line legend's actual height, adds room above
+# the first row when the legends need it, and shrinks the headings to fit their columns.
+LAYOUT_JS = """
+var gd = document.getElementById('{plot_id}');
+var HEIGHT = %d, TOP = %d, ROW = %d, HEADING = %d;
+var HEADROOM = TOP - 2 * ROW;  // room the column headings and first city name need
+var headings = [];
+gd.layout.annotations.forEach(function (a, i) { if (/^<b>/.test(a.text)) headings.push(i); });
+function fitLayout() {
+  var fl = gd._fullLayout, h1 = fl.legend._height, h2 = fl.legend2._height;
+  if (!h1 || !h2) return;
+  var update = {};
+  var y2 = 1 - Math.max(h1, ROW) / HEIGHT;
+  if (Math.abs(fl.legend2.y - y2) > 1e-4) update['legend2.y'] = y2;
+  var top = Math.max(TOP, Math.max(h1, ROW) + h2 + HEADROOM);
+  if (fl.margin.t !== top) update['margin.t'] = top;
+  // About 0.62 of the font size per bold character; never larger than the default size.
+  var column = fl.xaxis._length;
+  headings.forEach(function (i) {
+    var a = gd.layout.annotations[i];
+    var chars = a.text.replace(/<[^>]+>/g, '').length;
+    var size = Math.min(HEADING, Math.floor(column / (chars * 0.62)));
+    if (fl.annotations[i].font.size !== size) update['annotations[' + i + '].font.size'] = size;
+  });
+  if (Object.keys(update).length) Plotly.relayout(gd, update);
+}
+fitLayout();
+gd.on('plotly_relayout', fitLayout);
+""" % (FIG_HEIGHT, TOP_MARGIN, LEGEND_ROW, HEADING_FONT)
 # Written out as raw HTML rather than with fig.show() or display(): Plotly's notebook renderer
 # loads its own copy of MathJax, which clashes with Quarto's and leaves the appendix equations
 # unrendered, and notebook HTML output makes Quarto add require.js and jQuery, which nothing uses.
@@ -562,7 +595,7 @@ PLOTLY_JS = (
     f"{get_plotlyjs_version()}/plotly-cartesian.min.js"
 )
 figure_html = fig.to_html(
-    full_html=False, include_plotlyjs=False, include_mathjax=False, post_script=[HIGHLIGHT_JS, TICKS_JS],
+    full_html=False, include_plotlyjs=False, include_mathjax=False, post_script=[HIGHLIGHT_JS, TICKS_JS, LAYOUT_JS],
     config={
         "displayModeBar": True,
         "displaylogo": False,
