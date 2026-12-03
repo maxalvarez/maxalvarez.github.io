@@ -11,23 +11,11 @@ csl: apa.csl
 aliases: [2026_10_housing_prices.html]
 ---
 
-::: {.column-screen}
-![Real estate boards in Rosanna, Melbourne, in 2026: one townhouse sold at a winter auction, the one next door is up for auction in spring.](images/melbourne_auction_2026.jpeg){.hero-image fig-alt="Two real estate agents' boards outside neighbouring townhouses in Rosanna, Melbourne. One is marked sold after an August auction; the other is still for sale."}
-:::
-
-This year, I entered the property market for the first time. While attending inspections, auctions, and making offers, I wondered whether there was a more convenient season to buy. I thought of that, obviously, alongside all other factors that can determine a specific dwelling's price and overall property market trends. To answer that question, I analysed median prices of established houses and attached dwellings (townhouses, apartments) over time. Although I was searching for a home only in Melbourne, I included all capital cities to see whether seasonality was present only in some cities and, if it was present in more than one city, whether their seasonality differed. The latter could be due to differences in cities' weather seasonality. For example, Brisbane's relatively mild and short winter compared to Melbourne's.
-
-Before starting the analysis, I looked online for studies on the topic. As expected, I found several relevant works, including one from Australia conducted by @valadkhani2015. The authors analysed monthly price seasonality in the eight capital cities from 1995 to 2015, separating houses and apartments. They found noticeable seasonality in all cities, more pronounced in houses than apartments. Regarding which months were the most and least expensive, their findings are difficult to distil into a single headline; however, they tend to suggest that summers were more expensive and spring cheaper in most cities.
-
-Despite already existing a study covering housing price seasonality in Australia, I thought revisiting the topic was still needed to account for post-2015 episodes. The most prominent shock has been COVID, which severely impacted the property market through border closures and by accelerating the adoption of remote working. Another noteworthy development is last year's drop in housing prices, driven by tax changes and interest rate hikes.
-
-This post presents the study, which I have organised as follows. I start by illustrating the housing prices data and its potential seasonality. Then, I present the results of the formal seasonality statistical analysis, which identifies the most and least expensive seasons in each city. Next, I discuss limitations and implications for prospective buyers' and sellers' strategies. Finally, I include an appendix explaining the methodology used to identify seasonality.
-
-## Data and exploratory analysis
-
 ```{python}
 #| label: setup
 #| echo: false
+# The calculation chunks (setup, x13-tests, implications) come first so that the TL;DR and
+# the text can use their values; the figure and table chunks stay where they appear.
 import json
 import sys
 
@@ -67,17 +55,9 @@ end = {quarter_name(p.index.max()) for p in prices.values()}
 # Both series end in the release quarter; this stops the build if that ever changes.
 assert len(end) == 1, "the two series end in different quarters"
 (end,) = end
-```
 
-I fetched the median sale prices of established houses and attached dwellings (units, apartments and townhouses) in each of the eight capital cities, published by the ABS in its [Total Value of Dwellings release](`{python} RELEASE_PAGE`) (Table 2). The house series starts in the `{python} start[HOUSES]` and the attached dwelling series in the `{python} start[ATTACHED]`, and both run to the `{python} end`, giving `{python} n_obs[HOUSES]` and `{python} n_obs[ATTACHED]` quarters, respectively.
-
-To visually inspect property price seasonality, I applied two transformations to the price series, shown in @fig-capital-prices. The orange lines are the percentage change from the previous quarter. The blue lines are the percentage difference between the price and its average over the surrounding four quarters. I chose to illustrate these two measures over depicting prices themselves because they help set aside the increasing long-term trend that characterises housing prices, making it easier to identify seasonal swings. In the figure, I have also shaded the background to more easily distinguish the quarters.
-
-```{python}
-#| label: capital-prices
-#| output: asis
-#| echo: false
-deviation, growth = {}, {}
+# The figure's two measures, by dwelling type.
+deviation, qoq = {}, {}
 for dwelling, series in prices.items():
     # Percentage deviation from a centred 4-quarter moving average (2x4 MA). Unlike an annual
     # mean, this also removes the within-year drift, which would otherwise read as seasonality.
@@ -85,201 +65,8 @@ for dwelling, series in prices.items():
     trend = series.rolling(4).mean().rolling(2).mean().shift(-2)
     deviation[dwelling] = ((series / trend - 1) * 100).dropna(how="all")
     # Quarter-on-quarter growth needs only the previous quarter, so it runs further at both ends.
-    growth[dwelling] = (series.pct_change(fill_method=None) * 100).dropna(how="all")
-# The quarter bands span every quarter that has any line.
-quarters = pd.Index([])
-for frame in [*growth.values(), *deviation.values()]:
-    quarters = quarters.union(frame.index)
-
-# Colours from the site's Darkly theme: its info blue (its main blue is too dark for thin lines)
-# and orange for the lines; its gray-300 for text (softer than the page's white) and gray-600
-# for the axes.
-TEXT, AXES = "#dee2e6", "#888888"
-LINES = {
-    "Deviation from trend": (deviation, "#3498db"),
-    "Quarter-on-quarter growth": (growth, "#fd7e14"),
-}
-
-
-
-def day(index):
-    """Dates as plain "YYYY-MM-DD" text, which keeps the figure's data small."""
-    return index.strftime("%Y-%m-%d")
-
-
-# Quarter bands get lighter through the year: white at rising opacity over the dark page.
-QUARTER_BANDS = {
-    label: f"rgba(255,255,255,{alpha})"
-    for label, alpha in zip(["Q1 (Mar)", "Q2 (Jun)", "Q3 (Sep)", "Q4 (Dec)"], [0, 0.05, 0.10, 0.16])
-}
-# One heatmap per panel draws the quarter bands: cells are centred on each observation, so a
-# point sits inside its own quarter, and it stays fast where 750 shapes would make zoom lag.
-band_colours = [
-    [bound, shade]
-    for i, shade in enumerate(QUARTER_BANDS.values())
-    for bound in (i / 4, (i + 1) / 4)
-]
-
-FIG_HEIGHT = 1180  # pixels
-
-# Houses on the left, attached dwellings on the right. Each city's row shares one vertical
-# scale, so the two dwelling types' swings can be compared directly.
-fig = make_subplots(
-    rows=8, cols=2, shared_xaxes="all", vertical_spacing=0.03, horizontal_spacing=0.04,
-    # The city name sits once per row, over the left panel; the columns get their own headings.
-    subplot_titles=[title for city in CAPITALS for title in (city, "")],
-)
-# Left-align each city name with its panel (make_subplots centres them).
-half_width = (fig.layout.xaxis.domain[1] - fig.layout.xaxis.domain[0]) / 2
-fig.for_each_annotation(lambda a: a.update(x=a.x - half_width, xanchor="left", font_size=14))
-# Column headings, centred over each column, above the first row's city name.
-for col, dwelling in enumerate(DWELLINGS, start=1):
-    domain = fig.layout[f"xaxis{'' if col == 1 else col}"].domain
-    fig.add_annotation(
-        text=f"<b>{dwelling}</b>", showarrow=False, font_size=15,
-        xref="paper", yref="paper", x=sum(domain) / 2, y=1,
-        xanchor="center", yanchor="bottom", yshift=24,
-    )
-for row, city in enumerate(CAPITALS, start=1):
-    every_line = pd.concat([data[d][city] for data, _ in LINES.values() for d in DWELLINGS])
-    low, high = every_line.min(), every_line.max()
-    padding = 0.05 * (high - low)
-    y_range = [low - padding, high + padding]
-    for col, dwelling in enumerate(DWELLINGS, start=1):
-        fig.add_trace(
-            go.Heatmap(
-                x=day(quarters), y=y_range, z=[quarters.quarter] * 2,
-                zmin=0.5, zmax=4.5, colorscale=band_colours,
-                showscale=False, hoverinfo="skip",
-            ),
-            row=row, col=col,
-        )
-        for name, (data, colour) in LINES.items():
-            fig.add_trace(
-                go.Scatter(
-                    x=day(data[dwelling].index), y=data[dwelling][city], mode="lines", name=name,
-                    line={"color": colour, "width": 1.5},
-                    legendgroup=name, legendrank=1, showlegend=row == 1 and col == 1,
-                    hovertemplate="Q%{x|%q %Y}<br>%{y:.1f}%",
-                ),
-                row=row, col=col,
-            )
-        fig.update_yaxes(range=y_range, row=row, col=col)
-    # The right panel shares the left panel's scale, so its tick labels would only repeat.
-    fig.update_yaxes(showticklabels=False, row=row, col=2)
-fig.add_hline(y=0, line={"color": TEXT, "width": 0.8})
-
-# Empty traces supply the quarter legend, because the heatmaps have no legend entries. They go
-# in a second legend, under the one for the lines.
-for label, shade in QUARTER_BANDS.items():
-    fig.add_trace(go.Scatter(
-        x=[None], y=[None], mode="markers", name=label, legend="legend2",
-        marker={
-            "symbol": "square", "size": 13, "color": shade,
-            "line": {"color": TEXT, "width": 1},
-        },
-    ))
-
-fig.update_xaxes(
-    dtick="M12", tickformat="%Y", tickangle=-90, ticks="outside", tickcolor=AXES, showgrid=False,
-    showline=True, linecolor=AXES, mirror=True,
-)
-# A fixed y-range makes dragging zoom along time only, keeping every panel's scale.
-fig.update_yaxes(
-    nticks=5, ticks="outside", tickcolor=AXES, showgrid=False, zeroline=False, showline=True,
-    linecolor=AXES, mirror=True, fixedrange=True,
-)
-fig.add_annotation(
-    text="Per cent", textangle=-90, showarrow=False,
-    xref="paper", yref="paper", x=0, y=0.5, xshift=-45, font_size=14,
-)
-fig.update_layout(
-    height=FIG_HEIGHT, margin={"l": 60, "r": 10, "t": 120, "b": 50},
-    # The dark template only still matters for details set nowhere else, such as hover labels.
-    template="plotly_dark",
-    # Transparent, so the page's own background shows through.
-    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-    font_color=TEXT,
-    legend={
-        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1, "yanchor": "top",
-        "yref": "container", "itemdoubleclick": False,
-    },
-    # About 28 pixels below the top of the figure, so it sits under the first legend.
-    legend2={
-        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1 - 28 / FIG_HEIGHT,
-        "yanchor": "top", "yref": "container", "itemdoubleclick": False,
-    },
-)
-# Clicking a legend entry highlights it instead of hiding it: a line entry fades the other
-# line, and a quarter entry shades only that quarter's band. Clicking it again resets.
-# Plotly fills in {plot_id}; returning false stops Plotly's default show/hide toggle.
-HIGHLIGHT_JS = """
-var gd = document.getElementById('{plot_id}');
-var bandShades = %s;
-var FOCUS_SHADE = 'rgba(255,255,255,0.22)', CLEAR = 'rgba(255,255,255,0)', FADED = 0.3;
-var lines = [], bands = [], quarters = [];
-gd.data.forEach(function (t, i) {
-  if (t.type === 'heatmap') bands.push(i);
-  else if (t.legend === 'legend2') quarters.push(i);
-  else lines.push(i);
-});
-var lineFocus = null, quarterFocus = null;
-function colourscale(shades) {
-  var scale = [];
-  shades.forEach(function (shade, i) { scale.push([i / 4, shade], [(i + 1) / 4, shade]); });
-  return scale;
-}
-gd.on('plotly_legendclick', function (event) {
-  var i = event.curveNumber, trace = gd.data[i];
-  if (quarters.indexOf(i) >= 0) {
-    var q = quarters.indexOf(i);
-    quarterFocus = quarterFocus === q ? null : q;
-    var shades = quarterFocus === null ? bandShades
-      : bandShades.map(function (_, k) { return k === quarterFocus ? FOCUS_SHADE : CLEAR; });
-    Plotly.restyle(gd, {colorscale: [colourscale(shades)]}, bands);
-    Plotly.restyle(gd, {'marker.opacity': quarters.map(function (_, k) {
-      return quarterFocus === null || k === quarterFocus ? 1 : 0.3;
-    })}, quarters);
-  } else {
-    lineFocus = lineFocus === trace.name ? null : trace.name;
-    Plotly.restyle(gd, {opacity: lines.map(function (k) {
-      return lineFocus === null || gd.data[k].name === lineFocus ? 1 : FADED;
-    })}, lines);
-  }
-  return false;
-});
-""" % json.dumps(list(QUARTER_BANDS.values()))
-# Written out as raw HTML rather than with fig.show() or display(): Plotly's notebook renderer
-# loads its own copy of MathJax, which clashes with Quarto's and leaves the appendix equations
-# unrendered, and notebook HTML output makes Quarto add require.js and jQuery, which nothing uses.
-# Plotly's "cartesian" bundle has every trace type used here (scatter, heatmap) at about a
-# third of the full library's size; its version matches the installed plotly.py.
-PLOTLY_JS = (
-    "https://cdn.jsdelivr.net/npm/plotly.js-cartesian-dist-min@"
-    f"{get_plotlyjs_version()}/plotly-cartesian.min.js"
-)
-figure_html = fig.to_html(
-    full_html=False, include_plotlyjs=False, include_mathjax=False, post_script=HIGHLIGHT_JS,
-    config={
-        "displayModeBar": True,
-        "displaylogo": False,
-        "modeBarButtons": [["zoomIn2d", "zoomOut2d", "autoScale2d"]],
-    },
-)
-print_float(
-    "fig-capital-prices",
-    f'<script src="{PLOTLY_JS}" charset="utf-8"></script>{figure_html}',
-    "Median price of established houses (left) and attached dwellings (right), sold in each "
-    "capital city, as a percentage from its trend (blue), and as a percentage change from the "
-    "previous quarter (orange). Click a legend entry to highlight it.",
-)
+    qoq[dwelling] = (series.pct_change(fill_method=None) * 100).dropna(how="all")
 ```
-
-@fig-capital-prices shows a clear pattern for houses. In every city, prices have been above their trend in Q4 (October to December) in most years, and on average that is also when they have grown fastest. The low point comes in Q3 (July to September) in most cities, and in Q1 (January to March) in Sydney and Melbourne. Attached dwellings show a less pronounced pattern. Sydney and Melbourne follow a milder version of their houses' cycle, with prices also high in Q2. Elsewhere, the clearest feature is a Q3 dip, most visible in Hobart and Darwin.
-
-## A formal identification of seasonality
-
-@fig-capital-prices suggests the presence of seasonality, especially for houses. However, a formal statistical procedure is needed not only to be more certain that it is there but also to identify the quarters that are better for buying and selling in each city. This is because a quarter can look more expensive in most years partly by chance, or because of specific one-off events. Moreover, the figure alone does not estimate the size of these regular within-year price variations, making it challenging to tell which quarter is the most or least expensive when two look similar, as with Sydney and Melbourne's attached dwellings.
 
 ```{python}
 #| label: x13-tests
@@ -376,63 +163,13 @@ attached_text = (
     f" In {'that city' if len(attached_cities) == 1 else 'those cities'} prices are "
     f"{swings(attached_cities, ATTACHED)}." if attached_cities else ""
 )
-dearest = by_quarter.idxmax(axis=1)
-dearest_text = (
-    f"Q{dearest.iloc[0]} is the most expensive quarter everywhere."
-    if dearest.nunique() == 1
-    else "The most expensive quarter varies by city."
-)
+# Most expensive and cheapest quarter of each city's houses; the text names the most expensive
+# one once, so it must be the same everywhere.
+peak_q, cheap_q = by_quarter.idxmax(axis=1), by_quarter.idxmin(axis=1)
+assert peak_q.nunique() == 1, "the most expensive quarter now differs between cities"
+top_q = f"Q{peak_q.iloc[0]}"
+dearest_text = f"{top_q} is the most expensive quarter everywhere."
 ```
-
-To test whether seasonality is statistically significant and measure its size, I use X-13ARIMA-SEATS [@x13manual], the US Census Bureau's seasonal adjustment program. It is built on the X-11 method [@shiskin1967], which also underpins the ABS's own seasonal adjustment. X-13 is used in several recent studies on housing price seasonality. For example, @doerner2022, from the US Federal Housing Finance Agency, used it to seasonally adjust the agency's house price indexes for more than 400 metropolitan areas, finding that seasonality differs between areas. @hu2025 also used X-13 and found that (i) prices and sales in the US rise in spring and summer and fall in winter; (ii) seasonality is more pronounced in colder regions; and (iii) since COVID, the seasonal peak has moved earlier in the year. The [appendix](#x13-appendix) provides a step-by-step explanation of the X-13 procedure.
-
-@tbl-x13-results shows the results for each dwelling type. The Seasonality column gives X-13's verdict on whether seasonality is present, and columns Q1 to Q4 show how far prices are, on average, above or below the seasonally adjusted price in each quarter. The seasonally adjusted price is X-13's estimate of what the median price would have been in that quarter without the regular within-year pattern. See [Steps 5 and 6](#x13-step5) of the appendix for more details. For example, a value of 3% in Q4 means that, in a typical year, Q4 prices are 3% above the seasonally adjusted price.
-
-```{python}
-#| label: x13-table
-#| output: asis
-#| echo: false
-# HTML rather than a Markdown table, which can't group columns under a dwelling-type header.
-quarter_heads = "".join(f'<th style="text-align: right">Q{q}</th>' for q in range(1, 5))
-html = [
-    '<div style="overflow-x: auto"><table class="table table-sm">',
-    '<thead><tr><th rowspan="2" style="vertical-align: bottom">City</th>',
-    *(f'<th colspan="5" style="text-align: center">{d}</th>' for d in DWELLINGS),
-    "</tr><tr>",
-    f"<th>Seasonality</th>{quarter_heads}" * len(DWELLINGS),
-    "</tr></thead><tbody>",
-]
-for city in CAPITALS:
-    html.append(f"<tr><td>{city}</td>")
-    for dwelling in DWELLINGS:
-        verdict = tests_by[dwelling].loc[city, "combined_test"]
-        # Factors of a series without identifiable seasonality are mostly noise, so fade them.
-        # Only the text fades: opacity would also fade the cell's dark background.
-        fade = "" if verdict == "present" else "; color: var(--bs-secondary-color)"
-        # A missing verdict (X-13 output not parsed) shows as "n/a" rather than breaking the build.
-        html.append(f"<td>{verdict.capitalize() if pd.notna(verdict) else 'n/a'}</td>")
-        html.extend(
-            f'<td style="text-align: right{fade}">{signed(quarter_by[dwelling].loc[city, q])}</td>'
-            for q in range(1, 5)
-        )
-    html.append("</tr>")
-html.append("</tbody></table></div>")
-html.append(
-    '<p class="table-note"><em>Note:</em> Factors are faded where X-13 finds no identifiable '
-    "seasonality.</p>"
-)
-print_float(
-    "tbl-x13-results",
-    "".join(html),
-    "X-13ARIMA-SEATS's combined test for identifiable seasonality and Q1 to Q4 average seasonal "
-    "factors for the median price of established houses and attached dwellings, by capital "
-    "city.",
-)
-```
-
-The X-13 results confirm the main takeaways from the visual inspection above. For established houses, `{python} identifiable(house_cities)`. `{python} dearest_text` `{python} join(largest)` have the largest swings, `{python} swings(largest)`. In the other capitals, prices are `{python} swings(others)`. `{python} attached_text`
-
-## Implications for buyers and sellers
 
 ```{python}
 #| label: implications
@@ -440,8 +177,7 @@ The X-13 results confirm the main takeaways from the visual inspection above. Fo
 # Average quarterly growth of the median house price over the whole sample, the same period
 # the seasonal factors are estimated on: the trend that keeps going while a buyer waits for a
 # cheaper quarter.
-growth = prices[HOUSES].pct_change(fill_method=None).mean() * 100
-peak_q, cheap_q = by_quarter.idxmax(axis=1), by_quarter.idxmin(axis=1)
+growth = qoq[HOUSES].mean()
 # The text says the cheapest quarter is next to the most expensive one, in every city.
 assert ((peak_q - cheap_q) % 4).isin([1, 3]).all(), "cheapest quarter not next to the dearest"
 
@@ -479,7 +215,7 @@ seller_gain = ((1 + q[4] / 100) / (1 + q[3] / 100) * (1 + growth[others] / 100) 
 att = quarter_by[ATTACHED].loc[attached_cities]
 assert (att.max(axis=1) - att.min(axis=1) < spread[attached_cities]).all(), "attached gap not smaller"
 # Attached dwellings: seasonal gap against their own quarterly growth over the whole sample.
-att_growth = prices[ATTACHED].pct_change(fill_method=None).mean() * 100
+att_growth = qoq[ATTACHED].mean()
 att_gap = att.round(1).max(axis=1) - att.round(1).min(axis=1)
 att_fast = [c for c in attached_cities if att_gap[c] > 2 * att_growth[c]]
 att_slow = [c for c in attached_cities if c not in att_fast]
@@ -534,20 +270,21 @@ att_none = [c for c in CAPITALS if c not in attached_cities]
 assert (att_growth[att_none] > 0).all(), "attached prices fell on average somewhere"
 
 
-def which_capitals(cities):
-    """ "every capital", "every capital except Darwin", or the cities' names (in CAPITALS order)."""
+def which_capitals(cities, everywhere="every capital"):
+    """ "every capital" (or `everywhere`), "every capital except Darwin", or the cities' names
+    (in CAPITALS order)."""
     cities = [c for c in CAPITALS if c in set(cities)]
     rest = [c for c in CAPITALS if c not in cities]
     assert cities, "no city left to name: reword the sentence"
     if not rest:
-        return "every capital"
+        return everywhere
     return f"every capital except {join(rest)}" if len(rest) <= 3 else join(cities)
 
 
 # Recent price changes (the caution paragraph): quarter-on-quarter growth over the last three
 # quarters, the orange lines in the figure. Rounded to 0.1% as printed, so "0.0" is not a fall.
 RECENT = 3
-recent = {d: (p.pct_change(fill_method=None) * 100).iloc[-RECENT:].round(1) for d, p in prices.items()}
+recent = {d: s.iloc[-RECENT:].round(1) for d, s in qoq.items()}
 _last = recent[HOUSES].index[-1]
 latest_q = f"Q{_last.quarter}"
 falls = {d: (r < 0).sum() for d, r in recent.items()}  # quarters with a fall, per city
@@ -560,7 +297,342 @@ att_most_fell = falls[ATTACHED][falls[ATTACHED] >= RECENT - 1].index
 assert (_last.year, _last.quarter) == (2026, 3), (
     "new release: reword the caution paragraph's RBA, 'this year' and Q4 outlook sentences"
 )
+
+# TL;DR headlines. Data: the figure's blue lines (deviation from trend) by quarter.
+dev_q = {d: dev.groupby(dev.index.quarter).mean() for d, dev in deviation.items()}  # quarter x city
+house_dev = dev_q[HOUSES]
+_high = house_dev.idxmax()
+assert _high.nunique() == 1, "houses' highest quarter above trend now differs between cities"
+tldr_high = f"Q{_high.iloc[0]}"
+# Share of years each city's houses are above trend in that quarter (missing values not counted).
+# The sentence names the lowest quarter of every city, so every city must pass.
+_above = deviation[HOUSES].gt(0).where(deviation[HOUSES].notna())
+_share = _above.groupby(_above.index.quarter).mean().loc[_high.iloc[0]]
+assert (_share > 0.5).all(), "a city's houses are no longer above trend in most years: reword"
+_low = house_dev.idxmin()
+_main = _low.mode().iloc[0]
+assert (_low == _main).sum() > len(_low) / 2, "no quarter is the low point in most cities"
+_rest = [f"in Q{q} in {join(_low.index[_low == q])}" for q in sorted(_low.unique()) if q != _main]
+tldr_low = ", or ".join([f"lowest in Q{_main}", *_rest])
+# "Attached dwellings show a weaker pattern": smaller swings by quarter, on average across cities.
+_swing = {d: (m.max() - m.min()).mean() for d, m in dev_q.items()}
+assert _swing[ATTACHED] < _swing[HOUSES], "attached pattern no longer weaker than houses'"
+# The paragraph under the figure states these claims in words; they stop the build if they fail.
+_growth_q = qoq[HOUSES].groupby(qoq[HOUSES].index.quarter).mean()
+assert (_high == 4).all() and (_growth_q.idxmax() == 4).all(), "figure text: Q4 high and fastest growth"
+assert _main == 3 and list(_low.index[_low == 1]) == ["Sydney", "Melbourne"] and set(_low) == {1, 3}, (
+    "figure text: low point in Q3, and in Q1 in Sydney and Melbourne"
+)
+_att_q3 = dev_q[ATTACHED].loc[3].drop(["Sydney", "Melbourne"])
+assert set(_att_q3.nsmallest(2).index) == {"Hobart", "Darwin"}, "figure text: Q3 dip clearest in Hobart and Darwin"
+# Results.
+tldr_house_where = which_capitals(house_cities, everywhere=f"all {NUMBER_WORDS[len(CAPITALS)]} capitals")
+# "only" when attached dwellings are seasonal in fewer cities than houses, as in the results text.
+tldr_att_where = ("only in " if fewer else "in ") + which_capitals(
+    attached_cities, everywhere=f"all {NUMBER_WORDS[len(CAPITALS)]} capitals"
+)
 ```
+
+::: {.column-screen}
+![Real estate boards in Rosanna, Melbourne, in 2026: one townhouse sold at a winter auction, the one next door is up for auction in spring.](images/melbourne_auction_2026.jpeg){.hero-image fig-alt="Two real estate agents' boards outside neighbouring townhouses in Rosanna, Melbourne. One is marked sold after an August auction; the other is still for sale."}
+:::
+
+This year, I entered the property market for the first time. While attending inspections, auctions, and making offers, I wondered whether there was a more convenient season to buy. I thought of that, obviously, alongside all other factors that can determine a specific dwelling's price and overall property market trends. To answer that question, I analysed median prices of established houses and attached dwellings (townhouses, apartments) over time. Although I was searching for a home only in Melbourne, I included all capital cities to see whether seasonality was present only in some cities and, if it was present in more than one city, whether their seasonality differed. The latter could be due to differences in cities' weather seasonality. For example, Brisbane's relatively mild and short winter compared to Melbourne's.
+
+Before starting the analysis, I looked online for studies on the topic. As expected, I found several relevant works, including one from Australia conducted by @valadkhani2015. The authors analysed monthly price seasonality in the eight capital cities from 1995 to 2015, separating houses and apartments. They found noticeable seasonality in all cities, more pronounced in houses than apartments. Regarding which months were the most and least expensive, their findings are difficult to distil into a single headline; however, they tend to suggest that summers were more expensive and spring cheaper in most cities.
+
+Although a study already covers housing price seasonality in Australia, I think revisiting the topic is still needed to account for post-2015 episodes. The most prominent shock has been COVID, which severely impacted the property market through border closures and by accelerating the adoption of remote working. Another noteworthy development is last year's drop in housing prices, driven by tax changes and interest rate hikes. This post presents the study.
+
+**TL;DR**
+
+- **[Data](#data-and-exploratory-analysis):** I use the ABS's quarterly median sale prices of established houses and attached dwellings in each of the eight capital cities. Plotting each price's deviation from its trend and its change from the previous quarter shows that, in every capital, house prices are above trend in `{python} tldr_high` in most years, and `{python} tldr_low`. Attached dwellings show a weaker pattern.
+- **[Results](#a-formal-identification-of-seasonality):** The US Census Bureau's seasonal adjustment X-13ARIMA-SEATS program finds seasonality in house prices in `{python} tldr_house_where`, with `{python} top_q` the most expensive quarter everywhere and the largest swings in `{python} join(largest)`. For attached dwellings, it finds seasonality `{python} tldr_att_where`, with smaller swings.
+- **[Implications](#implications-for-buyers-and-sellers):** In `{python} join(largest)`, house buyers pay less, on average, by waiting from `{python} quarter_of(peak_q, largest)` to `{python} quarter_of(cheap_q, largest)`, and sellers get more by selling in `{python} quarter_of(peak_q, largest)`. In the other capitals, waiting does not pay off for buyers, but sellers gain by waiting from `{python} quarter_of(cheap_q, others)` to `{python} quarter_of(peak_q, others)`. For attached dwellings, timing matters less. The results and implications should be taken with caution: these are averages, other factors like interest rates matter more, and median prices also move with the mix of homes sold.
+- **[Appendix](#x13-appendix):** a step-by-step explanation of how X-13 identifies and measures seasonality.
+
+## Data and exploratory analysis
+
+I fetched the median sale prices of established houses and attached dwellings (units, apartments and townhouses) in each of the eight capital cities, published by the ABS in its [Total Value of Dwellings release](`{python} RELEASE_PAGE`) (Table 2). The house series starts in the `{python} start[HOUSES]` and the attached dwelling series in the `{python} start[ATTACHED]`, and both run to the `{python} end`, giving `{python} n_obs[HOUSES]` and `{python} n_obs[ATTACHED]` quarters, respectively.
+
+To visually inspect property price seasonality, I applied two transformations to the price series, shown in @fig-capital-prices. The orange lines are the percentage change from the previous quarter. The blue lines are the percentage difference between the price and its average over the surrounding four quarters. I chose to illustrate these two measures over depicting prices themselves because they help set aside the increasing long-term trend that characterises housing prices, making it easier to identify seasonal swings. In the figure, I have also shaded the background to more easily distinguish the quarters.
+
+```{python}
+#| label: capital-prices
+#| output: asis
+#| echo: false
+# The quarter bands span every quarter that has any line.
+quarters = pd.Index([])
+for frame in [*qoq.values(), *deviation.values()]:
+    quarters = quarters.union(frame.index)
+
+# Colours from the site's Darkly theme: its info blue (its main blue is too dark for thin lines)
+# and orange for the lines; its gray-300 for text (softer than the page's white) and gray-600
+# for the axes.
+TEXT, AXES = "#dee2e6", "#888888"
+LINES = {
+    "Deviation from trend": (deviation, "#3498db"),
+    "Quarter-on-quarter growth": (qoq, "#fd7e14"),
+}
+
+
+def day(index):
+    """Dates as plain "YYYY-MM-DD" text, which keeps the figure's data small."""
+    return index.strftime("%Y-%m-%d")
+
+
+# Quarter bands get lighter through the year: white at rising opacity over the dark page.
+QUARTER_BANDS = {
+    label: f"rgba(255,255,255,{alpha})"
+    for label, alpha in zip(["Q1 (Mar)", "Q2 (Jun)", "Q3 (Sep)", "Q4 (Dec)"], [0, 0.05, 0.10, 0.16])
+}
+# One heatmap per panel draws the quarter bands: cells are centred on each observation, so a
+# point sits inside its own quarter, and it stays fast where 750 shapes would make zoom lag.
+band_colours = [
+    [bound, shade]
+    for i, shade in enumerate(QUARTER_BANDS.values())
+    for bound in (i / 4, (i + 1) / 4)
+]
+
+FIG_HEIGHT = 1180  # pixels
+
+# Houses on the left, attached dwellings on the right. Each city's row shares one vertical
+# scale, so the two dwelling types' swings can be compared directly.
+fig = make_subplots(
+    rows=8, cols=2, shared_xaxes="all", vertical_spacing=0.03, horizontal_spacing=0.04,
+    # The city name sits once per row, over the left panel; the columns get their own headings.
+    subplot_titles=[title for city in CAPITALS for title in (city, "")],
+)
+# Left-align each city name with its panel (make_subplots centres them).
+half_width = (fig.layout.xaxis.domain[1] - fig.layout.xaxis.domain[0]) / 2
+fig.for_each_annotation(lambda a: a.update(x=a.x - half_width, xanchor="left", font_size=14))
+# Column headings, centred over each column, above the first row's city name.
+for col, dwelling in enumerate(DWELLINGS, start=1):
+    domain = fig.layout[f"xaxis{'' if col == 1 else col}"].domain
+    fig.add_annotation(
+        text=f"<b>{dwelling}</b>", showarrow=False, font_size=15,
+        xref="paper", yref="paper", x=sum(domain) / 2, y=1,
+        xanchor="center", yanchor="bottom", yshift=24,
+    )
+for row, city in enumerate(CAPITALS, start=1):
+    every_line = pd.concat([data[d][city] for data, _ in LINES.values() for d in DWELLINGS])
+    low, high = every_line.min(), every_line.max()
+    padding = 0.05 * (high - low)
+    y_range = [low - padding, high + padding]
+    for col, dwelling in enumerate(DWELLINGS, start=1):
+        fig.add_trace(
+            go.Heatmap(
+                x=day(quarters), y=y_range, z=[quarters.quarter] * 2,
+                zmin=0.5, zmax=4.5, colorscale=band_colours,
+                showscale=False, hoverinfo="skip",
+            ),
+            row=row, col=col,
+        )
+        for name, (data, colour) in LINES.items():
+            fig.add_trace(
+                go.Scatter(
+                    x=day(data[dwelling].index), y=data[dwelling][city], mode="lines", name=name,
+                    line={"color": colour, "width": 1.5},
+                    legendgroup=name, legendrank=1, showlegend=row == 1 and col == 1,
+                    hovertemplate="Q%{x|%q %Y}<br>%{y:.1f}%",
+                ),
+                row=row, col=col,
+            )
+        fig.update_yaxes(range=y_range, row=row, col=col)
+    # The right panel shares the left panel's scale, so its tick labels would only repeat.
+    fig.update_yaxes(showticklabels=False, row=row, col=2)
+fig.add_hline(y=0, line={"color": TEXT, "width": 0.8})
+
+# Empty traces supply the quarter legend, because the heatmaps have no legend entries. They go
+# in a second legend, under the one for the lines.
+for label, shade in QUARTER_BANDS.items():
+    fig.add_trace(go.Scatter(
+        x=[None], y=[None], mode="markers", name=label, legend="legend2",
+        marker={
+            "symbol": "square", "size": 13, "color": shade,
+            "line": {"color": TEXT, "width": 1},
+        },
+    ))
+
+# Tick labels a size smaller than the default 12 px, to fit more of them on narrow screens.
+TICK_FONT = 10
+TICK_MONTHS = 12  # a label a year, widened on narrow screens by TICKS_JS below
+fig.update_xaxes(
+    dtick=f"M{TICK_MONTHS}", tickformat="%Y", tickangle=-90, ticks="outside", tickcolor=AXES, showgrid=False,
+    tickfont_size=TICK_FONT,
+    showline=True, linecolor=AXES, mirror=True,
+)
+# A fixed y-range makes dragging zoom along time only, keeping every panel's scale.
+fig.update_yaxes(
+    nticks=5, ticks="outside", tickcolor=AXES, showgrid=False, zeroline=False, showline=True,
+    tickfont_size=TICK_FONT,
+    linecolor=AXES, mirror=True, fixedrange=True,
+)
+fig.add_annotation(
+    text="%", textangle=0, showarrow=False,
+    xref="paper", yref="paper", x=0, y=0.5, xshift=-45, font_size=14,
+)
+fig.update_layout(
+    height=FIG_HEIGHT, margin={"l": 60, "r": 10, "t": 120, "b": 50},
+    # The dark template only still matters for details set nowhere else, such as hover labels.
+    template="plotly_dark",
+    # Transparent, so the page's own background shows through.
+    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    font_color=TEXT,
+    legend={
+        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1, "yanchor": "top",
+        "yref": "container", "itemdoubleclick": False,
+    },
+    # About 28 pixels below the top of the figure, so it sits under the first legend.
+    legend2={
+        "orientation": "h", "x": 0.5, "xanchor": "center", "y": 1 - 28 / FIG_HEIGHT,
+        "yanchor": "top", "yref": "container", "itemdoubleclick": False,
+    },
+)
+# Clicking a legend entry highlights it instead of hiding it: a line entry fades the other
+# line, and a quarter entry shades only that quarter's band. Clicking it again resets.
+# Plotly fills in {plot_id}; returning false stops Plotly's default show/hide toggle.
+HIGHLIGHT_JS = """
+var gd = document.getElementById('{plot_id}');
+var bandShades = %s;
+var FOCUS_SHADE = 'rgba(255,255,255,0.22)', CLEAR = 'rgba(255,255,255,0)', FADED = 0.3;
+var lines = [], bands = [], quarters = [];
+gd.data.forEach(function (t, i) {
+  if (t.type === 'heatmap') bands.push(i);
+  else if (t.legend === 'legend2') quarters.push(i);
+  else lines.push(i);
+});
+var lineFocus = null, quarterFocus = null;
+function colourscale(shades) {
+  var scale = [];
+  shades.forEach(function (shade, i) { scale.push([i / 4, shade], [(i + 1) / 4, shade]); });
+  return scale;
+}
+gd.on('plotly_legendclick', function (event) {
+  var i = event.curveNumber, trace = gd.data[i];
+  if (quarters.indexOf(i) >= 0) {
+    var q = quarters.indexOf(i);
+    quarterFocus = quarterFocus === q ? null : q;
+    var shades = quarterFocus === null ? bandShades
+      : bandShades.map(function (_, k) { return k === quarterFocus ? FOCUS_SHADE : CLEAR; });
+    Plotly.restyle(gd, {colorscale: [colourscale(shades)]}, bands);
+    Plotly.restyle(gd, {'marker.opacity': quarters.map(function (_, k) {
+      return quarterFocus === null || k === quarterFocus ? 1 : 0.3;
+    })}, quarters);
+  } else {
+    lineFocus = lineFocus === trace.name ? null : trace.name;
+    Plotly.restyle(gd, {opacity: lines.map(function (k) {
+      return lineFocus === null || gd.data[k].name === lineFocus ? 1 : FADED;
+    })}, lines);
+  }
+  return false;
+});
+""" % json.dumps(list(QUARTER_BANDS.values()))
+# Yearly tick labels overlap on narrow screens (a phone panel is about 140 pixels wide), so the
+# label step widens to 2, 5 or 10 years when the panels are too narrow for a label a year. It is
+# rechecked on every relayout, which Plotly fires when the page resizes and after zooming.
+TICKS_JS = """
+var gd = document.getElementById('{plot_id}');
+var MIN_GAP = %d;  // pixels per label: the rotated label's height plus some space
+var axes = Object.keys(gd._fullLayout).filter(function (k) { return /^xaxis\\d*$/.test(k); });
+var step = %d;
+function fitTicks() {
+  var ax = gd._fullLayout.xaxis;
+  // Plotly's own conversion: Safari can't parse its "2002-07-18 12:00" range strings.
+  var r = ax.range.map(ax.r2l);
+  var years = (r[1] - r[0]) / (365.25 * 24 * 3600 * 1000);
+  if (!isFinite(years) || years <= 0) return;
+  var perYear = ax._length / years;
+  var best = [1, 2, 5, 10].find(function (y) { return y * perYear >= MIN_GAP; }) || 10;
+  if (best * 12 === step) return;
+  step = best * 12;
+  var update = {};
+  axes.forEach(function (k) { update[k + '.dtick'] = 'M' + step; });
+  Plotly.relayout(gd, update);
+}
+fitTicks();
+gd.on('plotly_relayout', fitTicks);
+""" % (TICK_FONT + 4, TICK_MONTHS)
+# Written out as raw HTML rather than with fig.show() or display(): Plotly's notebook renderer
+# loads its own copy of MathJax, which clashes with Quarto's and leaves the appendix equations
+# unrendered, and notebook HTML output makes Quarto add require.js and jQuery, which nothing uses.
+# Plotly's "cartesian" bundle has every trace type used here (scatter, heatmap) at about a
+# third of the full library's size; its version matches the installed plotly.py.
+PLOTLY_JS = (
+    "https://cdn.jsdelivr.net/npm/plotly.js-cartesian-dist-min@"
+    f"{get_plotlyjs_version()}/plotly-cartesian.min.js"
+)
+figure_html = fig.to_html(
+    full_html=False, include_plotlyjs=False, include_mathjax=False, post_script=[HIGHLIGHT_JS, TICKS_JS],
+    config={
+        "displayModeBar": True,
+        "displaylogo": False,
+        "modeBarButtons": [["zoomIn2d", "zoomOut2d", "autoScale2d"]],
+    },
+)
+print_float(
+    "fig-capital-prices",
+    f'<script src="{PLOTLY_JS}" charset="utf-8"></script>{figure_html}',
+    "Median price of established houses (left) and attached dwellings (right), sold in each "
+    "capital city, as a percentage from its trend (blue), and as a percentage change from the "
+    "previous quarter (orange). Click a legend entry to highlight it.",
+)
+```
+
+@fig-capital-prices shows a clear pattern for houses. In every city, prices have been above their trend in Q4 (October to December) in most years, and on average that is also when they have grown fastest. The low point comes in Q3 (July to September) in most cities, and in Q1 (January to March) in Sydney and Melbourne. Attached dwellings show a less pronounced pattern. Sydney and Melbourne follow a milder version of their houses' cycle, with prices also high in Q2. Elsewhere, the clearest feature is a Q3 dip, most visible in Hobart and Darwin.
+
+## A formal identification of seasonality
+
+@fig-capital-prices suggests the presence of seasonality, especially for houses. However, a formal statistical procedure is needed not only to be more certain that it is there but also to identify the quarters that are better for buying and selling in each city. This is because a quarter can look more expensive in most years partly by chance, or because of specific one-off events. Moreover, the figure alone does not estimate the size of these regular within-year price variations, making it challenging to tell which quarter is the most or least expensive when two look similar, as with Sydney and Melbourne's attached dwellings.
+
+To test whether seasonality is statistically significant and measure its size, I use X-13ARIMA-SEATS [@x13manual], the US Census Bureau's seasonal adjustment program. It is built on the X-11 method [@shiskin1967], which also underpins the ABS's own seasonal adjustment. X-13 is used in several recent studies on housing price seasonality. For example, @doerner2022, from the US Federal Housing Finance Agency, used it to seasonally adjust the agency's house price indexes for more than 400 metropolitan areas, finding that seasonality differs between areas. @hu2025 also used X-13 and found that (i) prices and sales in the US rise in spring and summer and fall in winter; (ii) seasonality is more pronounced in colder regions; and (iii) since COVID, the seasonal peak has moved earlier in the year. The [appendix](#x13-appendix) provides a step-by-step explanation of the X-13 procedure.
+
+@tbl-x13-results shows the results for each dwelling type. The Seasonality column gives X-13's verdict on whether seasonality is present, and columns Q1 to Q4 show how far prices are, on average, above or below the seasonally adjusted price in each quarter. The seasonally adjusted price is X-13's estimate of what the median price would have been in that quarter without the regular within-year pattern. See [Steps 5 and 6](#x13-step5) of the appendix for more details. For example, a value of 3% in Q4 means that, in a typical year, Q4 prices are 3% above the seasonally adjusted price.
+
+```{python}
+#| label: x13-table
+#| output: asis
+#| echo: false
+# HTML rather than a Markdown table, which can't group columns under a dwelling-type header.
+quarter_heads = "".join(f'<th style="text-align: right">Q{q}</th>' for q in range(1, 5))
+html = [
+    '<div style="overflow-x: auto"><table class="table table-sm">',
+    '<thead><tr><th rowspan="2" style="vertical-align: bottom">City</th>',
+    *(f'<th colspan="5" style="text-align: center">{d}</th>' for d in DWELLINGS),
+    "</tr><tr>",
+    f"<th>Seasonality</th>{quarter_heads}" * len(DWELLINGS),
+    "</tr></thead><tbody>",
+]
+for city in CAPITALS:
+    html.append(f"<tr><td>{city}</td>")
+    for dwelling in DWELLINGS:
+        verdict = tests_by[dwelling].loc[city, "combined_test"]
+        # Factors of a series without identifiable seasonality are mostly noise, so fade them.
+        # Only the text fades: opacity would also fade the cell's dark background.
+        fade = "" if verdict == "present" else "; color: var(--bs-secondary-color)"
+        # A missing verdict (X-13 output not parsed) shows as "n/a" rather than breaking the build.
+        html.append(f"<td>{verdict.capitalize() if pd.notna(verdict) else 'n/a'}</td>")
+        html.extend(
+            f'<td style="text-align: right{fade}">{signed(quarter_by[dwelling].loc[city, q])}</td>'
+            for q in range(1, 5)
+        )
+    html.append("</tr>")
+html.append("</tbody></table></div>")
+html.append(
+    '<p class="table-note"><em>Note:</em> Factors are faded where X-13 finds no identifiable '
+    "seasonality.</p>"
+)
+print_float(
+    "tbl-x13-results",
+    "".join(html),
+    "X-13ARIMA-SEATS's combined test for identifiable seasonality and Q1 to Q4 average seasonal "
+    "factors for the median price of established houses and attached dwellings, by capital "
+    "city.",
+)
+```
+
+The X-13 results confirm the main takeaways from the visual inspection above. For established houses, `{python} identifiable(house_cities)`. `{python} dearest_text` `{python} join(largest)` have the largest swings, `{python} swings(largest)`. In the other capitals, prices are `{python} swings(others)`. `{python} attached_text`
+
+## Implications for buyers and sellers
 
 Timing matters for established houses. The cheapest quarter comes right before or right after the most expensive one, so shifting a transaction a few months can make a difference. Whether it is worth doing depends on how the seasonal gap compares with typical price growth, since prices keep rising along their trend while buyers wait for a cheaper quarter. In `{python} join(largest)`, the gap between `{python} quarter_of(peak_q, largest)` and `{python} quarter_of(cheap_q, largest)` is `{python} gap(largest)` percentage points, several times a quarter's growth over the same period (`{python} largest_growth`). Buyers who wait from Q4 until Q1 would, on average, pay less, and sellers who sell in Q4 rather than Q1 would get paid more.
 
@@ -572,7 +644,7 @@ These implications, however, should be taken with caution. The patterns they are
 
 Another reason to take the results and their implications with caution is the data. I used ABS median sale prices, i.e., the price of the middle home sold in a quarter, which can also move when the mix of homes sold changes. For example, if larger dwellings (in terms of the number of rooms and bathrooms) and larger land sizes tend to sell more in Q4, and nothing else changes between Q4 and the previous and following quarters, the median price will be higher even if no individual dwelling price changed. Similarly, if more expensive suburbs make up a larger share of total sales in Q4 than in the previous and following quarters, Q4 will also show higher median sale prices without really meaning that a specific dwelling became more expensive in that quarter.
 
-Whether these data limitations undermine the results or their implications is hard to tell. For them to do so, sold dwelling features like size and location within a capital city should also exhibit seasonality similar to that observed for prices. However, if, for instance, larger dwellings are sold relatively more in Q1 or Q3 in cities like Melbourne and Sydney, the true price seasonality would be larger than estimated here, and its implications for buyers and sellers stronger. Examining seasonality of sold dwellings' features and locations within a city, or building an index that controls for them, is beyond the scope of this analysis because it requires more granular dwelling data across many dimensions, data that is not freely available. It is, though, a worthy avenue for future research.
+Whether these data limitations undermine the results or their implications is hard to tell. For them to do so, the mix of dwellings sold, rather than prices, would have to drive the observed median price seasonality. To the best of my knowledge, there is no Australian evidence supporting that, and @valadkhani2015 did find price seasonality using a monthly price index that controls for dwelling mix, although with different timing from that found here. Moreover, if the mix of dwellings sold exhibits a seasonal pattern opposite to that of prices, for example, if larger dwellings are sold relatively more in Q1 or Q3 in cities like Melbourne and Sydney, the true price seasonality would be larger than estimated here, carrying stronger implications for buyers and sellers. Examining seasonality of sold dwellings' features and locations within a city, or building an index that controls for them, is beyond the scope of this analysis because it requires more granular dwelling data across many dimensions that is not freely available. It is, though, a worthy avenue for future research.
 
 ## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix}
 
