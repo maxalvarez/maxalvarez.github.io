@@ -1,9 +1,5 @@
 ---
 title: "About me"
-bibliography: publications.bib
-csl: apa-newest-first.csl
-nocite: |
-  @*
 ---
 
 Hello World!
@@ -18,10 +14,19 @@ Nothing posted in this blog represents .id's position or opinions.
 
 Click below to see a list of my journal articles.
 
-<details class="publications">
-<summary>Journal articles</summary>
+## Journal articles {#publications .collapsible}
 
-::: {#refs}
+<!-- APA 7th edition, newest first; details and DOIs checked against Crossref on 2026-12-07. -->
+::: {.publication-list}
+Alvarez, M., Bernard, A., & Lieske, S. N. (2025). Explaining interregional migration trends in developed countries: A regional perspective. *Empirical Economics*, *68*(5), 2413–2453. <https://doi.org/10.1007/s00181-024-02697-7>
+
+Alvarez, M., & Royuela, V. (2022). The effect of labor-market differentials on interregional migration in Spain: A meta-regression analysis. *Journal of Regional Science*, *62*(4), 913–937. <https://doi.org/10.1111/jors.12579>
+
+Alvarez, M., Bernard, A., & Lieske, S. N. (2021). Understanding internal migration trends in OECD countries. *Population, Space and Place*, *27*(7), e2451. <https://doi.org/10.1002/psp.2451>
+
+Alvarez, M. (2019). Distributional effects of environmental taxation: An approximation with a meta-regression analysis. *Economic Analysis and Policy*, *62*, 382–401. <https://doi.org/10.1016/j.eap.2018.10.003>
+
+Asafu-Adjaye, J., Byrne, D., & Alvarez, M. (2017). Dataset for analysing the relationships among economic growth, fossil fuel and non-fossil fuel consumption. *Data in Brief*, *10*, 17–19. <https://doi.org/10.1016/j.dib.2016.11.076>
+
+Asafu-Adjaye, J., Byrne, D., & Alvarez, M. (2016). Economic growth, fossil fuel and non-fossil consumption: A Pooled Mean Group analysis using proxies for capital. *Energy Economics*, *60*, 345–356. <https://doi.org/10.1016/j.eneco.2016.10.016>
 :::
-
-</details>

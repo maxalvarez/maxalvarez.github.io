@@ -57,39 +57,16 @@ img.hero-image {
   outline: none;
 }
 
-/* Collapsible "Journal articles" list on the About page: the heading line is the click target. */
-details.publications > summary {
-  cursor: pointer;
-  font-size: 1.25rem;
-  font-weight: 500;
-  margin-bottom: 0.75rem;
-  color: var(--bs-body-color); /* the theme greys it out otherwise */
-  list-style: none; /* same arrow as the collapsible sections below, instead of the browser's */
-}
-details.publications > summary::-webkit-details-marker {
-  display: none;
-}
-details.publications > summary::before {
-  content: "\25B6\FE0E";
-  display: inline-block;
-  margin-right: 0.5rem;
-  font-size: 0.6em;
-  vertical-align: 0.2em;
-  transition: transform 0.2s;
-}
-details.publications[open] > summary::before {
-  transform: rotate(90deg);
-}
-details.publications > summary:hover {
-  color: var(--bs-link-color);
-}
-/* Space between the references, which the APA style packs together. */
-details.publications .csl-entry {
+/* The About page's journal articles, written as an APA reference list: hanging indent. */
+.publication-list p {
+  padding-left: 2em;
+  text-indent: -2em;
   margin-bottom: 0.6rem;
 }
 
-/* Collapsible sections (see _collapsible.html), e.g. the housing post's appendix: the whole heading
-   is the click target, with an arrow before it that points down when the section is open. */
+/* Collapsible sections (see _collapsible.html), e.g. the housing post's appendix and the About
+   page's journal articles: the whole heading is the click target, with an arrow before it that
+   points down when the section is open. */
 details.collapsible-section > summary {
   list-style: none; /* the arrow is drawn below instead, so it scales with the heading */
   cursor: pointer;
@@ -98,10 +75,13 @@ details.collapsible-section > summary::-webkit-details-marker {
   display: none;
 }
 details.collapsible-section > summary > :is(h1, h2, h3, h4, h5, h6) {
-  color: var(--bs-heading-color, var(--bs-body-color)); /* the theme greys summaries out otherwise */
+  color: var(--bs-body-color); /* the theme greys summaries out otherwise */
 }
 details.collapsible-section > summary > :is(h1, h2, h3, h4, h5, h6)::before {
-  content: "\25B6\FE0E"; /* right-pointing triangle; FE0E stops Windows drawing it as an emoji */
+  /* Right-pointing triangle; FE0E stops Windows drawing it as an emoji. The second line gives it
+     empty alt text so screen readers skip it; browsers that can't read it keep the first. */
+  content: "\25B6\FE0E";
+  content: "\25B6\FE0E" / "";
   display: inline-block;
   margin-right: 0.5rem;
   font-size: 0.6em;
@@ -111,6 +91,9 @@ details.collapsible-section > summary > :is(h1, h2, h3, h4, h5, h6)::before {
 details.collapsible-section[open] > summary > :is(h1, h2, h3, h4, h5, h6)::before {
   transform: rotate(90deg);
 }
-details.collapsible-section > summary:hover > * {
-  color: var(--bs-link-color);
+/* Only with a mouse: phones keep :hover after a tap, which would leave the heading blue. */
+@media (hover: hover) {
+  details.collapsible-section > summary:hover > * {
+    color: var(--bs-link-color);
+  }
 }
