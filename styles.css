@@ -87,3 +87,30 @@ details.publications > summary:hover {
 details.publications .csl-entry {
   margin-bottom: 0.6rem;
 }
+
+/* Collapsible sections (see _collapsible.html), e.g. the housing post's appendix: the whole heading
+   is the click target, with an arrow before it that points down when the section is open. */
+details.collapsible-section > summary {
+  list-style: none; /* the arrow is drawn below instead, so it scales with the heading */
+  cursor: pointer;
+}
+details.collapsible-section > summary::-webkit-details-marker {
+  display: none;
+}
+details.collapsible-section > summary > :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--bs-heading-color, var(--bs-body-color)); /* the theme greys summaries out otherwise */
+}
+details.collapsible-section > summary > :is(h1, h2, h3, h4, h5, h6)::before {
+  content: "\25B6\FE0E"; /* right-pointing triangle; FE0E stops Windows drawing it as an emoji */
+  display: inline-block;
+  margin-right: 0.5rem;
+  font-size: 0.6em;
+  vertical-align: 0.2em;
+  transition: transform 0.2s;
+}
+details.collapsible-section[open] > summary > :is(h1, h2, h3, h4, h5, h6)::before {
+  transform: rotate(90deg);
+}
+details.collapsible-section > summary:hover > * {
+  color: var(--bs-link-color);
+}

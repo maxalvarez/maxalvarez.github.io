@@ -678,7 +678,7 @@ Another reason to take the results and their implications with caution is the da
 
 Whether these data limitations undermine the results or their implications is hard to tell. For them to do so, the mix of dwellings sold, rather than prices, would have to drive the observed median price seasonality. To the best of my knowledge, there is no Australian evidence supporting that, and @valadkhani2015 did find price seasonality using a monthly price index that controls for dwelling mix, although with different timing from that found here. Moreover, if the mix of dwellings sold exhibits a seasonal pattern opposite to that of prices, for example, if larger dwellings are sold relatively more in Q1 or Q3 in cities like Melbourne and Sydney, the true price seasonality would be larger than estimated here, carrying stronger implications for buyers and sellers. Examining seasonality of sold dwellings' features and locations within a city, or building an index that controls for them, is beyond the scope of this analysis because it requires more granular dwelling data across many dimensions that is not freely available. It is, though, a worthy avenue for future research.
 
-## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix}
+## Appendix: The X-13ARIMA-SEATS methodology {#x13-appendix .collapsible}
 
 This appendix explains the @x13manual's X-13ARIMA-SEATS procedure used to estimate the seasonal factors of the log of median price.
 

@@ -1,0 +1,43 @@
+<!-- Collapsible sections: a heading with class "collapsible", e.g. "## Appendix {#id .collapsible}",
+     becomes a click-to-expand block, closed at first, like the "Journal articles" list on the About page.
+     It is done here rather than with <details> in the .qmd so the heading stays a real Markdown
+     heading: in the table of contents and with its anchor. -->
+<script>
+  (() => {
+    // Pandoc moves the heading's id and classes to the <section> that wraps the heading and its content.
+    document.querySelectorAll("section.collapsible").forEach((section) => {
+      const heading = section.firstElementChild;
+      if (!heading || !/^H[1-6]$/.test(heading.tagName)) return;
+      const details = document.createElement("details");
+      details.className = "collapsible-section";
+      const summary = document.createElement("summary");
+      section.insertBefore(details, heading);
+      summary.appendChild(heading);
+      details.appendChild(summary);
+      while (details.nextSibling) details.appendChild(details.nextSibling);
+    });
+
+    // A link to the section or to anything inside it (the TL;DR, "Steps 5 and 6", the table of
+    // contents) opens it first, so the browser can scroll to the target.
+    const openFor = (hash) => {
+      if (!hash || hash.length < 2) return;
+      let el = document.getElementById(decodeURIComponent(hash.slice(1)));
+      for (; el; el = el.parentElement) {
+        if (el.tagName === "DETAILS") el.open = true;
+        if (el.tagName === "SECTION" && el.classList.contains("collapsible")) {
+          const d = el.querySelector(":scope > details.collapsible-section");
+          if (d) d.open = true;
+        }
+      }
+    };
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest("a[href*='#']");
+      if (a && a.pathname === location.pathname) openFor(a.hash);
+    }, true);
+    window.addEventListener("hashchange", () => openFor(location.hash));
+    if (location.hash) {
+      openFor(location.hash);
+      document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    }
+  })();
+</script>
