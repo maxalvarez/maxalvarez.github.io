@@ -10,5 +10,5 @@ I currently work as a data scientist at Informed Decisions (.id), where I drive 
 
 The purpose of this blog is to post brief but robust and insightful economic and population analyses that can be useful or at least interesting to readers.
 
-Nothing posted in this blog is meant to represent .id's position or opinions.
+Nothing posted in this blog represents .id's position or opinions.
 
