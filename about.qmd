@@ -1,5 +1,9 @@
 ---
 title: "About me"
+bibliography: publications.bib
+csl: apa-newest-first.csl
+nocite: |
+  @*
 ---
 
 Hello World!
@@ -12,3 +16,12 @@ The purpose of this blog is to post brief but robust and insightful economic and
 
 Nothing posted in this blog represents .id's position or opinions.
 
+Click below to see a list of my journal articles.
+
+<details class="publications">
+<summary>Journal articles</summary>
+
+::: {#refs}
+:::
+
+</details>

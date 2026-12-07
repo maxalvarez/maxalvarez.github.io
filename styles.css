@@ -56,3 +56,34 @@ img.hero-image {
 #quarto-header:focus {
   outline: none;
 }
+
+/* Collapsible "Journal articles" list on the About page: the heading line is the click target. */
+details.publications > summary {
+  cursor: pointer;
+  font-size: 1.25rem;
+  font-weight: 500;
+  margin-bottom: 0.75rem;
+  color: var(--bs-body-color); /* the theme greys it out otherwise */
+  list-style: none; /* same arrow as the collapsible sections below, instead of the browser's */
+}
+details.publications > summary::-webkit-details-marker {
+  display: none;
+}
+details.publications > summary::before {
+  content: "\25B6\FE0E";
+  display: inline-block;
+  margin-right: 0.5rem;
+  font-size: 0.6em;
+  vertical-align: 0.2em;
+  transition: transform 0.2s;
+}
+details.publications[open] > summary::before {
+  transform: rotate(90deg);
+}
+details.publications > summary:hover {
+  color: var(--bs-link-color);
+}
+/* Space between the references, which the APA style packs together. */
+details.publications .csl-entry {
+  margin-bottom: 0.6rem;
+}
